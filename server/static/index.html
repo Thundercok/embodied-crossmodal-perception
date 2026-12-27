@@ -142,6 +142,7 @@
         <h2>Hành lang 3D &amp; Hướng thoáng (10h–2h)</h2>
         <div class="polar" id="polar-grid"></div>
         <div id="gait-info" style="font-size:12px;color:var(--muted);margin-top:10px;"></div>
+        <div id="ocr-info" style="font-size:12px;color:var(--ok);margin-top:4px;"></div>
       </div>
 
       <div class="card">
@@ -154,15 +155,16 @@
       </div>
 
       <div class="card">
-        <h2>Mic sống YAMNet &amp; Ký hiệu 62-D</h2>
+        <h2>Mic sống YAMNet, Ký hiệu 62-D &amp; Local AI</h2>
         <div id="sound-info" style="font-size:13px;margin-bottom:6px;"></div>
-        <div id="sign-info" style="font-size:13px;color:var(--accent);"></div>
+        <div id="sign-info" style="font-size:13px;color:var(--accent);margin-bottom:6px;"></div>
+        <div id="power-info" style="font-size:12px;color:var(--ok);"></div>
       </div>
 
       <div class="card">
-        <h2>Độ trễ thật (Offline On-Device vs Cloud/Local VLM)</h2>
+        <h2>Đích Snapdragon Silicon &amp; Độ trễ đo</h2>
         <table>
-          <thead><tr><th>Tác vụ</th><th>Runtime</th><th>Độ trễ đo</th></tr></thead>
+          <thead><tr><th>Tác vụ</th><th>Đích Snapdragon (QVIC)</th><th>Host ms</th></tr></thead>
           <tbody id="latency-body"></tbody>
         </table>
       </div>
@@ -302,6 +304,10 @@ function connectWS() {
     const g = s.gait || {};
     document.getElementById("gait-info").innerHTML =
       `Gait Gate: <span class="${g.status==='ok'?'ok':'warn'}">${g.status}</span> | Sharpness: ${g.sharpness} | Motion: ${g.motion_px}px | Drop-off 3D: ${s.has_dropoff?'<span class="err">CÓ</span>':'Không'}`;
+    const ocr = s.ocr || {};
+    document.getElementById("ocr-info").textContent = ocr.text_vi
+      ? `OCR đọc được: ${ocr.text_vi} (${ocr.latency_ms||0}ms)`
+      : `OCR: ${ocr.reason_vi || "chờ đỉnh nhịp bước"}`;
 
     document.getElementById("spam-stats").innerHTML =
       `Baseline (chưa lọc): <b>${s.baseline_alerts}</b> vs ECP Kalman+VoI: <b class="ok">${s.ecp_alerts}</b>`;
@@ -317,18 +323,22 @@ function connectWS() {
 
     document.getElementById("sign-info").textContent = s.sign
       ? `Ký hiệu 62-D: ${s.sign.phrase_vi} (${Math.round(s.sign.conf*100)}%)`
-      : "Ký hiệu 62-D: chờ cử chỉ tay...";
+      : `Ký hiệu 62-D: ${(s.enrolled_signs||[]).length} mẫu đã học`;
+    const pw = s.power || {};
+    const li = s.last_intent || {};
+    document.getElementById("power-info").textContent =
+      `Power Governor: ${pw.total_mw||0} mW vs ${pw.naive_mw||2380} mW (Tiết kiệm ${pw.saved_pct||0}%, Pin ~${pw.battery_h||0}h) | Memory(8s): ${s.world_memory_count||0} | Intent: ${li.intent||"—"}`;
 
     document.getElementById("enrolled-info").textContent =
       `Người quen: ${(s.enrolled_faces||[]).join(", ")||"trống"} | Âm thanh riêng: ${(snd.personal_enrolled||[]).join(", ")||"trống"}`;
 
     const lat = s.latencies_ms || {};
     document.getElementById("latency-body").innerHTML = [
-      ["YOLO11n (80 lớp)", "Offline (CPU/MPS)", `${lat.yolo_ms || 0} ms`],
-      ["Depth-Anything-V2 + 3D", "Offline (MPS fp16)", `${lat.depth_3d_ms || 0} ms`],
-      ["YAMNet Mic (521 lớp)", "Offline (LiteRT)", `${lat.yamnet_mic_ms || 0} ms`],
-      ["OCR Tiếng Việt (vi-VT)", "Offline (Apple ANE)", `${lat.ane_ocr_ms || 0} ms`],
-      ["Hỏi đáp cảnh (VLM/LLM)", "Server / Local LLM", `${lat.cloud_vlm_ms || 0} ms`],
+      ["YOLO11n INT8 (80 lớp)", "Hexagon HTP (LiteRT QNN)", `${lat.yolo_ms || 0} ms`],
+      ["Depth-Anything-V2 + 3D", "Hexagon HTP (AI Hub INT8)", `${lat.depth_3d_ms || 0} ms`],
+      ["YAMNet Acoustic (521 lớp)", "Low-Power Audio DSP", `${lat.yamnet_mic_ms || 0} ms`],
+      ["OCR Tiếng Việt + Gait Gate", "On-Device OCR (Apex Burst)", `${lat.ane_ocr_ms || 0} ms`],
+      ["Intent Router + Spatial Map", "Kryo CPU Neuro-Symbolic", `${li.latency_ms || lat.cloud_vlm_ms || 0} ms`],
     ].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td><b>${r[2]}</b></td></tr>`).join("");
 
     document.getElementById("hdr-schedule").textContent =

@@ -123,7 +123,7 @@ Launch the ECP v0.2 Real-Sensor FastAPI Studio (`http://127.0.0.1:8000`):
 .venv/bin/python -m server.studio
 ```
 
-See [`docs/MEETING_PLAYBOOK.md`](docs/MEETING_PLAYBOOK.md) for the 3-minute meeting demo script and defense Q&A.
+See [`docs/MEETING_PLAYBOOK.md`](docs/MEETING_PLAYBOOK.md) for the 3-minute meeting demo script and [`docs/QVIC_2027_APPLICATION_DRAFT.md`](docs/QVIC_2027_APPLICATION_DRAFT.md) for the QVIC 2027 Local-AI application brief.
 
 ---
 

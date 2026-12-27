@@ -43,6 +43,12 @@ from ecp.arbitration import (
 )
 from ecp.audio import LiveMicYAMNetRunner
 from ecp.haptics import encode_speech_intent_haptic
+from ecp.local_ai import (
+    HeterogeneousPowerGovernor,
+    IntentType,
+    LocalVietnameseIntentRouter,
+    SpatialWorldMemory,
+)
 from ecp.ocr import SelectiveVietnameseOCR
 from ecp.profiles import (
     AlertPriority,
@@ -143,6 +149,9 @@ class StudioRuntime:
         self.sign_spotter = TemporalSignSpotter()
         self.face_registry = FamiliarFaceRegistry()
         self.ring_buffer = PrivacySafeRingBuffer(window_seconds=4.0, max_frames=240)
+        self.intent_router = LocalVietnameseIntentRouter()
+        self.world_memory = SpatialWorldMemory(memory_horizon_s=8.0)
+        self.power_gov = HeterogeneousPowerGovernor()
 
         self.hand_landmarker = None
         self.face_landmarker = None
@@ -459,7 +468,17 @@ class StudioRuntime:
             if ok_jpg:
                 self.latest_jpeg = buf.tobytes()
 
-        # 0-pixel privacy-safe buffer
+        # 0-pixel privacy-safe buffer & 3D spatial world memory + power governor
+        self.world_memory.ingest_frame(
+            now=now,
+            beliefs=active_tracks,
+            safest_clock_hour=corridor.safest_clock_hour if corridor is not None else 12,
+            polar_clearance_m=corridor.polar_clearance_m if corridor is not None else {10: 4.5, 11: 4.5, 12: 4.5, 1: 4.5, 2: 4.5},
+            ocr_text_vi=str(self.latest_state.get("ocr", {}).get("text_vi", "")),
+            familiar_faces=familiar_names,
+            sound_alert_vi=self.mic.last_alert.label_vi if self.mic.last_alert else "",
+        )
+        pow_rep = self.power_gov.allocate(self.profile, self.mobility, is_gait_apex=gait_rep.is_gait_apex)
         self.ring_buffer.append(
             now,
             {
@@ -529,6 +548,13 @@ class StudioRuntime:
                 },
                 "baseline_alerts": self._baseline_alerts,
                 "ecp_alerts": self._ecp_alerts,
+                "world_memory_count": len(self.world_memory.active_entities(now)),
+                "power": {
+                    "total_mw": pow_rep.total_power_mw,
+                    "naive_mw": pow_rep.naive_always_on_mw,
+                    "saved_pct": pow_rep.power_saved_pct,
+                    "battery_h": pow_rep.estimated_battery_hours,
+                },
             }
         )
         return self.latest_state
@@ -561,7 +587,9 @@ class StudioRuntime:
         dets: List[Tuple[str, float, Tuple[float, float, float, float]]] = []
 
         if phase in (0, 1):
-            cv2.rectangle(frame, (70, 60), (570, 195), (255, 255, 255), -1)
+            frame = np.full((h, w, 3), 188, dtype=np.uint8)
+            cv2.rectangle(frame, (0, 220), (w, h), (70, 75, 82), -1)
+            cv2.rectangle(frame, (70, 60), (570, 195), (222, 225, 230), -1)
             cv2.rectangle(frame, (70, 60), (570, 195), (20, 20, 20), 3)
             cv2.putText(frame, "Tram xe buyt Ben Thanh - Tuyen 01", (92, 138), cv2.FONT_HERSHEY_SIMPLEX, 0.78, (15, 15, 15), 2)
             if phase == 0:
@@ -618,6 +646,8 @@ class StudioRuntime:
                 "reason_vi": ocr_res.reason_vi,
                 "latency_ms": ocr_res.latency_ms,
             }
+            if not ocr_res.abstained and ocr_res.text_vi:
+                self.latest_state["caption_vi"] = f"📖 BIỂN HIỆU: {ocr_res.text_vi}"
 
         ok_jpg, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
         d_norm = np.clip((depth_m - 0.4) / 3.6 * 255.0, 0, 255).astype(np.uint8)
@@ -631,6 +661,14 @@ class StudioRuntime:
                 self.latest_depth_jpeg = buf_d.tobytes()
 
         active_tracks = self.tracker.prune(now)
+        self.world_memory.ingest_frame(
+            now=now,
+            beliefs=active_tracks,
+            safest_clock_hour=corridor.safest_clock_hour,
+            polar_clearance_m=corridor.polar_clearance_m,
+            ocr_text_vi=str(self.latest_state.get("ocr", {}).get("text_vi", "")),
+        )
+        pow_rep = self.power_gov.allocate(self.profile, self.mobility, is_gait_apex=gait_rep.is_gait_apex)
         self.latest_state.update({
             "source_mode": "scenario_walk",
             "polar_clearance_m": {str(k): v for k, v in corridor.polar_clearance_m.items()},
@@ -640,6 +678,13 @@ class StudioRuntime:
             "gait": {"status": gait_rep.status, "sharpness": gait_rep.sharpness_score, "motion_px": gait_rep.motion_blur_px, "is_apex": gait_rep.is_gait_apex},
             "baseline_alerts": self._baseline_alerts,
             "ecp_alerts": self._ecp_alerts,
+            "world_memory_count": len(self.world_memory.active_entities(now)),
+            "power": {
+                "total_mw": pow_rep.total_power_mw,
+                "naive_mw": pow_rep.naive_always_on_mw,
+                "saved_pct": pow_rep.power_saved_pct,
+                "battery_h": pow_rep.estimated_battery_hours,
+            },
         })
         return self.latest_state
 
@@ -688,6 +733,7 @@ class HomingReq(BaseModel):
 
 class AskReq(BaseModel):
     question_vi: str = Field(..., min_length=1)
+    use_local_slm: bool = False
 
 
 class NameReq(BaseModel):
@@ -766,51 +812,64 @@ def create_studio_app(runtime: Optional[StudioRuntime] = None) -> FastAPI:
     @app.post("/api/ask")
     def ask_scene(req: AskReq) -> dict:
         t0 = time.monotonic()
-        tracks = rt.latest_state.get("tracks", [])
-        safest = rt.latest_state.get("safest_clock_hour", 12)
-        ocr_txt = rt.latest_state.get("ocr", {}).get("text_vi", "")
-        faces = rt.latest_state.get("familiar_faces", [])
+        now = time.monotonic()
+        parsed = rt.intent_router.route(req.question_vi)
+        if parsed.intent == IntentType.FIND_OBJECT and parsed.target_slot:
+            rt.scheduler.set_homing_target(parsed.target_slot)
+            rt.latest_state["homing_target"] = parsed.target_slot
 
-        facts = [
-            f"Hướng đi thoáng nhất: {safest} giờ.",
-            "Vật thể: " + (", ".join(f"{t['category']} ({t['clock']}h, {t['z_m']}m)" for t in tracks) if tracks else "không có vật cản gần."),
-        ]
-        if ocr_txt:
-            facts.append(f"Chữ đọc được: {ocr_txt}.")
-        if faces:
-            facts.append(f"Người quen: {', '.join(faces)}.")
+        grounded_vi = rt.world_memory.compose_grounded_answer_vi(parsed, now)
+        answer_vi = grounded_vi
+        verified = True
 
-        answer_vi = " ".join(facts)
-        # Optional lightweight local LLM polish via qwen2.5:1.5b (986 MB) with strict 2.5s timeout
-        try:
-            payload = json.dumps(
-                {
-                    "model": "qwen2.5:1.5b",
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": f"Dựa đúng vào dữ kiện sau, trả lời ngắn gọn bằng 1-2 câu tiếng Việt cho người khiếm thị.\nDữ kiện: {answer_vi}\nCâu hỏi: {req.question_vi}",
-                        }
-                    ],
-                    "stream": False,
-                    "options": {"num_predict": 60},
-                }
-            ).encode()
-            r = urllib.request.Request("http://127.0.0.1:11434/api/chat", data=payload, headers={"Content-Type": "application/json"})
-            resp = json.loads(urllib.request.urlopen(r, timeout=2.5).read())
-            polished = resp.get("message", {}).get("content", "").strip()
-            if polished:
-                answer_vi = polished
-        except Exception:
-            pass
+        if req.use_local_slm and not parsed.abstained:
+            try:
+                payload = json.dumps(
+                    {
+                        "model": "qwen2.5:1.5b",
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": f"Dựa đúng vào dữ kiện sau, viết lại 1 câu tự nhiên bằng tiếng Việt.\nDữ kiện: {grounded_vi}\nCâu hỏi: {req.question_vi}",
+                            }
+                        ],
+                        "stream": False,
+                        "options": {"num_predict": 55, "temperature": 0.1},
+                    }
+                ).encode()
+                r = urllib.request.Request("http://127.0.0.1:11434/api/chat", data=payload, headers={"Content-Type": "application/json"})
+                resp = json.loads(urllib.request.urlopen(r, timeout=2.5).read())
+                polished = resp.get("message", {}).get("content", "").strip()
+                if polished and rt.world_memory.verify_slm_response(polished, now):
+                    answer_vi = polished
+                else:
+                    verified = False
+            except Exception:
+                verified = False
 
-        rt._lat_vlm_ms = round((time.monotonic() - t0) * 1000.0, 1)
+        rt._lat_vlm_ms = round((time.monotonic() - t0) * 1000.0, 2)
         rt.latest_state["caption_vi"] = answer_vi
-        if OutputModality.TTS_AUDIO in (
-            OutputModality.TTS_AUDIO,
-        ) and rt.profile in (ImpairmentProfile.BLIND, ImpairmentProfile.BLIND_MUTE, ImpairmentProfile.MUTE):
+        rt.latest_state["last_intent"] = {
+            "intent": parsed.intent.value,
+            "slot": parsed.target_slot,
+            "conf": parsed.confidence,
+            "latency_ms": parsed.latency_ms,
+            "verified": verified,
+        }
+        if rt.speaker.enabled and rt.profile in (
+            ImpairmentProfile.BLIND,
+            ImpairmentProfile.BLIND_MUTE,
+            ImpairmentProfile.MUTE,
+        ):
             rt.speaker.speak(answer_vi)
-        return {"answer_vi": answer_vi, "latency_ms": rt._lat_vlm_ms}
+        return {
+            "answer_vi": answer_vi,
+            "intent": parsed.intent.value,
+            "target_slot": parsed.target_slot,
+            "abstained": parsed.abstained,
+            "verified": verified,
+            "latency_ms": rt._lat_vlm_ms,
+        }
 
     @app.post("/api/audio/enroll")
     def enroll_personal_sound(req: NameReq) -> dict:
