@@ -38,7 +38,7 @@ Dedicated assistive wearables (e.g., smart glasses) remain cost-prohibitive in d
 ### Hard Operational Constraints
 1. **Hands-free & White-Cane Complementary:** On-device obstacle and stair warnings run locally with bounded latency and explicitly **complement** (never replace) a physical white cane.
 2. **Torso-Sway & Mis-Touch Resilience:** Must filter walking camera oscillation, detect lens occlusion by clothing/hands, lock accidental screen touches while walking, and suppress repetitive obstacle chatter.
-3. **Thermal & Battery Envelope (target):** Cascaded sensor scheduling should avoid burning 30 FPS across YOLO, ML Kit, MediaPipe, and YAMNet simultaneously. The current reference scheduler picks a camera FPS from profile, mobility state, and voice intent only; it has no battery, thermal, IMU, or luma input yet.
+3. **Thermal & Battery Envelope (target):** Cascaded sensor scheduling should avoid burning 30 FPS across YOLO, ML Kit, MediaPipe, and YAMNet simultaneously. The stateless lookup (`recommended_sensor_schedule`) picks a camera FPS from profile, mobility state, and voice intent; `SensorGovernor` (`ecp/arbitration/governor.py`) wraps it with dwell-time hysteresis and battery/thermal throttling. Both are unit-tested on synthetic inputs only; there is no IMU or luma input yet and nothing has been measured on a phone.
 4. **Strict Biometric Consent:** Faces, raw images, and raw voice audio are **never** stored or uploaded without explicit prior opt-in consent. Diagnostic telemetry goes through a ring buffer that refuses known raw-media keys and binary blobs unless consent is set (a guard, not a schema: it cannot detect pixels stored under arbitrary numeric fields).
 
 ---
@@ -48,7 +48,7 @@ Dedicated assistive wearables (e.g., smart glasses) remain cost-prohibitive in d
 ```mermaid
 flowchart TD
     Sensors["Chest Smartphone Sensors<br/>(CameraX, Bluetooth Mic, IMU, Hardware Buttons)"]
-    Sensors --> Gate["3-Tier Sensor Scheduler<br/>(profile + mobility + voice intent; IMU/luma wake-up planned)"]
+    Sensors --> Gate["3-Tier Sensor Scheduler + Governor<br/>(profile + mobility + voice intent, dwell + battery/thermal; IMU/luma wake-up planned)"]
 
     Gate --> Vision["Dev 1: On-Device Vision & Sign<br/>(YOLO-Nano / LiteRT, ML Kit OCR, MobileFaceNet, MediaPipe 21-Joint)"]
     Gate --> Audio["Dev 2: On-Device Audio & Speech<br/>(YAMNet Env Sound, vi-VN ASR)"]

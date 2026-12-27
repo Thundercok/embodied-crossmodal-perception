@@ -119,8 +119,8 @@ class TestVoiceIntentScheduler(unittest.TestCase):
             self.assertEqual(first, ("tier0_audio_imu_only", 0))
             self.assertEqual(first, recommended_sensor_schedule(P.DEAF, M.STATIONARY, utterance))
 
-    def test_scheduler_has_no_battery_or_thermal_input(self) -> None:
-        """ECP-12: documents that the 'power scheduler' cannot react to battery/thermal state."""
+    def test_stateless_scheduler_signature_is_unchanged(self) -> None:
+        """ECP-12: the lookup keeps its signature; battery/thermal/dwell live in SensorGovernor."""
         import inspect
 
         params = set(inspect.signature(recommended_sensor_schedule).parameters)
