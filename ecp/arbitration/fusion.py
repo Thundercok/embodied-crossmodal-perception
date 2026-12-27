@@ -9,11 +9,13 @@ Also implements 3-tier power gating so YOLO, OCR, and MediaPipe Hands do not run
 concurrently at 30 FPS when unneeded, preserving smartphone battery and thermals.
 """
 
+import math
 from typing import Dict, Mapping, Tuple
 
 from ecp.profiles import ImpairmentProfile, MobilityState
 
 PERCEPTION_TASKS = ("idle", "obstacle", "ocr_text", "familiar_face", "sign_language", "env_sound")
+INTERACTIVE_VOICE_INTENTS = frozenset({"read_text", "describe_scene", "who_is_ahead", "sign_translate"})
 
 
 def context_priors(
@@ -79,12 +81,23 @@ def fuse_posteriors(
     profile: ImpairmentProfile,
     mobility: MobilityState,
 ) -> Dict[str, float]:
-    """O(1) Bayesian posterior normalization with uniform fallback on degenerate inputs."""
+    """
+    O(1) Bayesian posterior normalization with uniform fallback on degenerate inputs.
+    Non-finite detector scores (NaN/inf) are treated as 0 so one bad head cannot turn
+    the whole posterior into NaN. Unknown task keys are rejected (a typo such as
+    "obstacles" would otherwise silently bypass the obstacle prior).
+    """
+    unknown = set(raw_probabilities) - set(PERCEPTION_TASKS)
+    if unknown:
+        raise KeyError(f"Unknown perception task(s): {sorted(unknown)}")
     priors = context_priors(profile, mobility)
     unnorm: Dict[str, float] = {}
     total = 0.0
     for task, prob in raw_probabilities.items():
-        p = max(0.0, float(prob)) * priors.get(task, 1.0)
+        prob_f = float(prob)
+        if not math.isfinite(prob_f):
+            prob_f = 0.0
+        p = max(0.0, prob_f) * priors[task]
         unnorm[task] = p
         total += p
 
@@ -104,7 +117,7 @@ def recommended_sensor_schedule(
     3-Tier battery-saving sensor scheduler (Dev 2 -> Dev 1 camera budget):
     Returns (tier_name, target_camera_fps).
     """
-    if explicit_voice_intent in ("read_text", "describe_scene", "who_is_ahead", "sign_translate"):
+    if (explicit_voice_intent or "").strip().lower() in INTERACTIVE_VOICE_INTENTS:
         return ("tier2_interactive", 24)
 
     has_vision_loss = profile in (
