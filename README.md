@@ -13,8 +13,8 @@
 
 ---
 
-> **Development Status: Active — Phase 1 (Core Perception Math, Arbitration & Evaluation Harness).**
-> The Python reference core (`ecp/`), FastAPI scene-narration contract (`server/`), and quantitative evaluation suite (`tests/`) are implemented and verified. The native Android client (`android/`, Kotlin + Jetpack Compose + CameraX + LiteRT) is entering Sprint 1 implementation.
+> **Development Status: Active — ECP v0.2 (3D Corridor, Kalman-VoI & Real-Sensor FastAPI Studio).**
+> The Python reference core (`ecp/`), reproducible benchmark suite (`scripts/run_benchmarks.py`), and live FastAPI Web Cockpit (`server/studio.py` with YOLO11n, Depth-Anything-V2-Small MPS, MediaPipe 21-joint Hands + 478-pt Face, live YAMNet mic, and Apple ANE `vi-VT` OCR) are implemented and verified. The native Android client (`android/`, Kotlin + Jetpack Compose + CameraX + LiteRT) is ready for Sprint 1 porting.
 >
 > *Lineage:* Evolved from our desktop hands-free intent inference work (`GestureFlow`), frozen at git tag `gestureflow-macos-final` and preserved under [`archive/gestureflow_macos_202612/`](archive/gestureflow_macos_202612/).
 
@@ -105,24 +105,25 @@ embodied-crossmodal-perception/
 
 ## 4. Quick Start & Verification
 
-Run the zero-dependency reference core and evaluation unit tests:
+Run the deterministic unit tests:
 
 ```bash
-python3 -m unittest discover -s tests -p "test_*.py" -v
+.venv/bin/python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-Or with `pytest` (if installed):
+Run the reproducible ablation & latency benchmark suite (generates [`docs/OFFLINE_VS_CLOUD_BENCHMARK.md`](docs/OFFLINE_VS_CLOUD_BENCHMARK.md)):
 
 ```bash
-pytest
+.venv/bin/python scripts/run_benchmarks.py
 ```
 
-Optional FastAPI scene-narration server setup:
+Launch the ECP v0.2 Real-Sensor FastAPI Studio (`http://127.0.0.1:8000`):
 
 ```bash
-pip install -e ".[server,dev]"
-uvicorn server.app:create_fastapi_app --factory --reload --port 8000
+.venv/bin/python -m server.studio
 ```
+
+See [`docs/MEETING_PLAYBOOK.md`](docs/MEETING_PLAYBOOK.md) for the 3-minute meeting demo script and defense Q&A.
 
 ---
 

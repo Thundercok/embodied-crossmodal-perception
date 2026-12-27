@@ -58,6 +58,7 @@ from ecp.vision import (
     Corridor3DResult,
     FamiliarFaceRegistry,
     GaitKeyframeSelector,
+    GroundPlaneModel,
     MonocularDepthEstimatorMPS,
     analyze_walkable_corridor,
     calibrate_relative_depth_from_chest_height,
@@ -178,7 +179,15 @@ class StudioRuntime:
         self._latest_face_lms: Optional[List[Tuple[float, float, float]]] = None
         self._latest_hand_pts: Optional[List[Tuple[float, float]]] = None
         self._latest_frame_bgr: Optional[np.ndarray] = None
+        self._latest_depth_m: Optional[np.ndarray] = None
+        self._prev_track_z: Dict[str, Tuple[float, float]] = {}
+        self._recent_hand_62d: Deque[np.ndarray] = deque(maxlen=32)
+        self._prev_hand_norm: Optional[List[Tuple[float, float]]] = None
+        self._prev_hand_t: Optional[float] = None
         self._depth_cache: Optional[Corridor3DResult] = None
+        self.source_mode: str = "camera"
+        self._scenario_step: int = 0
+        self._scenario_thread: Optional[threading.Thread] = None
         self._baseline_alerts = 0
         self._ecp_alerts = 0
         self._lat_yolo_ms = 0.0
@@ -267,6 +276,7 @@ class StudioRuntime:
             inv_d = self.depth_est.predict_inverse_depth(rgb_small, target_hw=(196, 252))
             intr = CameraIntrinsics.from_fov(252, 196, hfov_deg=65.0)
             depth_m, plane = calibrate_relative_depth_from_chest_height(inv_d, intr)
+            self._latest_depth_m = depth_m
             self._depth_cache = analyze_walkable_corridor(depth_m, intr, ground_plane=plane)
             self._lat_depth_ms = round((time.monotonic() - td) * 1000.0, 1)
 
@@ -292,7 +302,29 @@ class StudioRuntime:
                 cx = 0.5 * (x1 + x2)
                 hr = _x_to_clock(cx)
                 zone = _clock_to_zone(hr)
-                z_est = max(0.35, min(6.0, 0.55 / max(0.08, x2 - x1)))
+                z_proxy = max(0.35, min(6.0, 0.55 / max(0.08, x2 - x1)))
+                z_est = z_proxy
+                if self._latest_depth_m is not None:
+                    dh, dw = self._latest_depth_m.shape
+                    bw, bh = x2 - x1, y2 - y1
+                    r0 = max(0, min(dh - 1, int((y1 + 0.30 * bh) * dh)))
+                    r1 = max(r0 + 1, min(dh, int((y2 - 0.30 * bh) * dh)))
+                    c0 = max(0, min(dw - 1, int((x1 + 0.30 * bw) * dw)))
+                    c1 = max(c0 + 1, min(dw, int((x2 - 0.30 * bw) * dw)))
+                    core = self._latest_depth_m[r0:r1, c0:c1]
+                    if core.size > 0:
+                        z_core = float(np.median(core))
+                        z_est = float(np.clip(0.70 * z_core + 0.30 * z_proxy, 0.30, 8.0))
+
+                track_key = f"{cat}:{zone.value}"
+                dz_obs: Optional[float] = None
+                if track_key in self._prev_track_z:
+                    prev_z, prev_t = self._prev_track_z[track_key]
+                    dt_z = now - prev_t
+                    if 0.02 <= dt_z <= 0.80:
+                        dz_obs = float(np.clip((z_est - prev_z) / dt_z, -4.5, 4.5))
+                self._prev_track_z[track_key] = (z_est, now)
+
                 if (x2 - x1) >= 0.16:
                     self._baseline_alerts += 1
                 belief = self.tracker.update_detection(
@@ -301,6 +333,7 @@ class StudioRuntime:
                     clock_hour=hr,
                     z_obs=z_est,
                     timestamp=now,
+                    dz_obs=dz_obs,
                     confidence=conf,
                     sharpness_ok=(gait_rep.status == "ok"),
                 )
@@ -380,6 +413,11 @@ class StudioRuntime:
                 pts_norm = [(lm.x, lm.y) for lm in h_res.hand_landmarks[0]]
                 self._latest_hand_pts = pts_norm
                 hand_pts_px = [(int(x * w), int(y * h)) for x, y in pts_norm]
+                dt_h = (now - self._prev_hand_t) if self._prev_hand_t is not None else 0.05
+                feat62 = extract_kinematic_frame_62d(pts_norm, self._prev_hand_norm, dt=dt_h, face_bbox=face_bbox)
+                self._prev_hand_norm = pts_norm
+                self._prev_hand_t = now
+                self._recent_hand_62d.append(feat62)
                 spot = self.sign_spotter.push_landmarks(pts_norm, now, face_bbox=face_bbox)
                 if spot is not None:
                     sign_out = {"id": spot.sign_id, "phrase_vi": spot.phrase_vi, "conf": spot.confidence}
@@ -469,6 +507,8 @@ class StudioRuntime:
                     for t in active_tracks[:6]
                 ],
                 "sign": sign_out,
+                "enrolled_signs": [p.phrase_vi for p in self.sign_spotter.prototypes.values()],
+                "source_mode": self.source_mode,
                 "familiar_faces": familiar_names,
                 "enrolled_faces": self.face_registry.list_names(),
                 "sound": {
@@ -493,7 +533,138 @@ class StudioRuntime:
         )
         return self.latest_state
 
+    def generate_scenario_bundle(
+        self, step: int
+    ) -> Tuple[np.ndarray, np.ndarray, GroundPlaneModel, List[Tuple[str, float, Tuple[float, float, float, float]]]]:
+        """Generates deterministic 4-phase meeting-room demo frames (blur, sharp OCR, closing bike, 3D drop-off)."""
+        phase = (step % 160) // 40
+        local = step % 40
+        h, w = 360, 640
+        frame = np.full((h, w, 3), 235, dtype=np.uint8)
+        cv2.rectangle(frame, (0, 220), (w, h), (70, 75, 82), -1)
+
+        # Synthetic 25-deg pitched floor depth (96x128)
+        dh, dw = 96, 128
+        intr = CameraIntrinsics.from_fov(dw, dh, hfov_deg=65.0)
+        v = np.arange(dh, dtype=np.float32)[:, None]
+        y_norm = (v - intr.cy) / intr.fy
+        theta = np.deg2rad(25.0)
+        denom = np.maximum(0.08, y_norm * np.cos(theta) + np.sin(theta))
+        depth_m = np.repeat(np.clip(1.18 / denom, 0.4, 12.0), dw, axis=1).astype(np.float32)
+        plane = GroundPlaneModel(
+            normal=np.array([0.0, -float(np.cos(theta)), -float(np.sin(theta))], dtype=np.float32),
+            offset_d=1.18,
+            camera_height_m=1.18,
+            pitch_deg=25.0,
+            inlier_ratio=0.92,
+        )
+        dets: List[Tuple[str, float, Tuple[float, float, float, float]]] = []
+
+        if phase in (0, 1):
+            cv2.rectangle(frame, (70, 60), (570, 195), (255, 255, 255), -1)
+            cv2.rectangle(frame, (70, 60), (570, 195), (20, 20, 20), 3)
+            cv2.putText(frame, "Tram xe buyt Ben Thanh - Tuyen 01", (92, 138), cv2.FONT_HERSHEY_SIMPLEX, 0.78, (15, 15, 15), 2)
+            if phase == 0:
+                frame = cv2.blur(frame, (19, 19))
+                cv2.putText(frame, "PHASE 1: WALK BLUR (GAIT GATE ABSTAINS)", (18, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 90, 220), 2)
+            else:
+                cv2.putText(frame, "PHASE 2: GAIT APEX SHARP (ANE OCR READS)", (18, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 150, 40), 2)
+        elif phase == 2:
+            z_obs = max(0.75, 3.2 - local * 0.062)
+            half_w = int(np.clip(45.0 / z_obs, 22, 130))
+            cx = w // 2
+            cv2.rectangle(frame, (cx - half_w, 130), (cx + half_w, 330), (30, 80, 210), -1)
+            cv2.putText(frame, f"PHASE 3: CLOSING MOTORCYCLE Z={z_obs:.1f}m", (18, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 50, 230), 2)
+            dets.append(("motorcycle", z_obs, ((cx - half_w) / w, 130 / h, (cx + half_w) / w, 330 / h)))
+        else:
+            depth_m[55:80, 50:78] = 2.35
+            cv2.rectangle(frame, (220, 235), (420, 345), (20, 20, 30), -1)
+            cv2.putText(frame, "PHASE 4: 3D RANSAC DROP-OFF / STAIRS", (18, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 0, 220), 2)
+
+        return frame, depth_m, plane, dets
+
+    def process_scenario_step(self, now: float) -> Dict[str, Any]:
+        frame, depth_m, plane, dets = self.generate_scenario_bundle(self._scenario_step)
+        step = self._scenario_step
+        self._scenario_step += 1
+
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gait_rep = self.gait.evaluate(gray)
+        intr = CameraIntrinsics.from_fov(depth_m.shape[1], depth_m.shape[0], hfov_deg=65.0)
+        corridor = analyze_walkable_corridor(depth_m, intr, ground_plane=plane)
+        self._depth_cache = corridor
+
+        for cat, z_obs, (x1, y1, x2, y2) in dets:
+            if (x2 - x1) >= 0.16:
+                self._baseline_alerts += 1
+            belief = self.tracker.update_detection(cat, DirectionZone.CENTER, 12, z_obs, now, dz_obs=-0.75, sharpness_ok=(gait_rep.status == "ok"))
+            dec = self.scheduler.evaluate_hazard(belief, self.profile, self.mobility, now)
+            if dec.should_fire:
+                self._ecp_alerts += 1
+                self.latest_state["caption_vi"] = dec.caption_vi
+
+        if corridor.has_dropoff and corridor.nearest_dropoff_m is not None:
+            drop_b = self.tracker.update_detection("dropoff", DirectionZone.CENTER, 12, corridor.nearest_dropoff_m, now, is_3d_dropoff=True)
+            dec = self.scheduler.evaluate_hazard(drop_b, self.profile, self.mobility, now)
+            if dec.should_fire:
+                self._ecp_alerts += 1
+                self.latest_state["caption_vi"] = dec.caption_vi
+
+        if (step % 160) == 45:
+            ocr_res = self.ocr.read_bgr_array(frame, timestamp=now, bypass_gait_gate=False)
+            self.latest_state["ocr"] = {
+                "text_vi": ocr_res.text_vi,
+                "abstained": ocr_res.abstained,
+                "reason_vi": ocr_res.reason_vi,
+                "latency_ms": ocr_res.latency_ms,
+            }
+
+        ok_jpg, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        d_norm = np.clip((depth_m - 0.4) / 3.6 * 255.0, 0, 255).astype(np.uint8)
+        d_color = cv2.resize(cv2.applyColorMap(d_norm, cv2.COLORMAP_INFERNO), (320, 180), interpolation=cv2.INTER_NEAREST)
+        ok_d, buf_d = cv2.imencode(".jpg", d_color, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        with self._frame_lock:
+            self._latest_frame_bgr = frame
+            if ok_jpg:
+                self.latest_jpeg = buf.tobytes()
+            if ok_d:
+                self.latest_depth_jpeg = buf_d.tobytes()
+
+        active_tracks = self.tracker.prune(now)
+        self.latest_state.update({
+            "source_mode": "scenario_walk",
+            "polar_clearance_m": {str(k): v for k, v in corridor.polar_clearance_m.items()},
+            "safest_clock_hour": corridor.safest_clock_hour,
+            "has_dropoff": corridor.has_dropoff,
+            "tracks": [{"id": t.track_id, "category": t.category, "clock": t.clock_hour, "z_m": t.z_m, "dz_mps": t.dz_mps, "sigma_z": t.sigma_z, "p_coll": t.collision_prob} for t in active_tracks[:6]],
+            "gait": {"status": gait_rep.status, "sharpness": gait_rep.sharpness_score, "motion_px": gait_rep.motion_blur_px, "is_apex": gait_rep.is_gait_apex},
+            "baseline_alerts": self._baseline_alerts,
+            "ecp_alerts": self._ecp_alerts,
+        })
+        return self.latest_state
+
+    def set_source_mode(self, mode: str) -> str:
+        if mode not in ("camera", "scenario_walk"):
+            raise ValueError("source mode must be 'camera' or 'scenario_walk'")
+        self.source_mode = mode
+        if mode == "scenario_walk":
+            self._running = False
+            if self._cap is not None:
+                self._cap.release()
+                self._cap = None
+            if self._scenario_thread is None or not self._scenario_thread.is_alive():
+                def _s_loop() -> None:
+                    while self.source_mode == "scenario_walk":
+                        self.process_scenario_step(time.monotonic())
+                        time.sleep(0.10)
+                self._scenario_thread = threading.Thread(target=_s_loop, daemon=True)
+                self._scenario_thread.start()
+        else:
+            self.start_camera()
+        return self.source_mode
+
     def close(self) -> None:
+        self.source_mode = "stopped"
         self._running = False
         self.speaker.stop()
         self.mic.stop()
@@ -522,6 +693,14 @@ class AskReq(BaseModel):
 class NameReq(BaseModel):
     name_vi: str = Field(..., min_length=1)
     has_consent: bool = False
+
+
+class SignEnrollReq(BaseModel):
+    phrase_vi: str = Field(..., min_length=1)
+
+
+class SourceReq(BaseModel):
+    mode: str = Field(..., pattern="^(camera|scenario_walk)$")
 
 
 class TtsReq(BaseModel):
@@ -639,6 +818,27 @@ def create_studio_app(runtime: Optional[StudioRuntime] = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Chưa có dữ liệu mic YAMNet.")
         rt.mic.radar.personal.enroll_sound(req.name_vi, [rt.mic.last_vector])
         return {"ok": True, "enrolled": rt.mic.radar.personal.list_names()}
+
+    @app.post("/api/sign/enroll")
+    def enroll_sign(req: SignEnrollReq) -> dict:
+        if len(rt._recent_hand_62d) < 10:
+            raise HTTPException(
+                status_code=400,
+                detail="Hãy thực hiện cử chỉ tay trước camera 1–2 giây rồi bấm Dạy ký hiệu.",
+            )
+        arr = np.stack(list(rt._recent_hand_62d), axis=0)
+        half_len = max(6, len(arr) // 2 + 2)
+        clips = [arr[:half_len], arr[-half_len:]]
+        sign_id = f"user_{len(rt.sign_spotter.prototypes) + 1}"
+        rt.sign_spotter.enroll_few_shot(sign_id, req.phrase_vi.strip(), clips, requires_motion=False)
+        phrases = [p.phrase_vi for p in rt.sign_spotter.prototypes.values()]
+        rt.latest_state["enrolled_signs"] = phrases
+        return {"ok": True, "enrolled_signs": phrases}
+
+    @app.post("/api/source")
+    def set_source(req: SourceReq) -> dict:
+        mode = rt.set_source_mode(req.mode)
+        return {"ok": True, "source_mode": mode}
 
     @app.post("/api/face/enroll")
     def enroll_face(req: NameReq) -> dict:

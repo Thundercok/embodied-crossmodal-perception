@@ -200,5 +200,35 @@ class TestPillar3SignAudioFaceHaptics(unittest.TestCase):
         self.assertEqual(encode_speech_intent_haptic("stop").code_label, "STOP")
 
 
+class TestStudioScenarioAndRoutes(unittest.TestCase):
+    def test_scenario_bundle_covers_all_four_phases_and_routes(self) -> None:
+        from fastapi.testclient import TestClient
+        from server.studio import StudioRuntime, create_studio_app
+
+        rt = StudioRuntime(enable_camera=False, enable_mic=False, enable_tts=False)
+        try:
+            # Phase 0: blur, Phase 1: sharp, Phase 2: closing moto, Phase 3: 3D drop-off
+            for step in (5, 45, 95, 135):
+                frame, depth_m, plane, dets = rt.generate_scenario_bundle(step)
+                self.assertEqual(frame.shape, (360, 640, 3))
+                self.assertEqual(depth_m.shape, (96, 128))
+                res = analyze_walkable_corridor(depth_m, CameraIntrinsics.from_fov(128, 96, 65.0), ground_plane=plane)
+                if step == 135:
+                    self.assertTrue(res.has_dropoff)
+                if step == 95:
+                    self.assertEqual(len(dets), 1)
+
+            client = TestClient(create_studio_app(rt))
+            # Enroll sign requires >= 10 frames
+            self.assertEqual(client.post("/api/sign/enroll", json={"phrase_vi": "Mở cửa"}).status_code, 400)
+            for _ in range(12):
+                rt._recent_hand_62d.append(np.zeros(62, dtype=np.float32))
+            r_ok = client.post("/api/sign/enroll", json={"phrase_vi": "Mở cửa"})
+            self.assertEqual(r_ok.status_code, 200)
+            self.assertIn("Mở cửa", r_ok.json()["enrolled_signs"])
+        finally:
+            rt.close()
+
+
 if __name__ == "__main__":
     unittest.main()

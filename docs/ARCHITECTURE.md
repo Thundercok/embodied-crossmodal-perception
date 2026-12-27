@@ -42,13 +42,15 @@ To allow **Dev 1 (Camera, Vision, Sign & Obstacle Haptics)** and **Dev 2 (Audio,
 | Responsibility | Python Reference (`ecp/`) | Target Android Package (`com.ecp.client`) |
 |:---|:---|:---|
 | 6 Profiles & Modality Guards | `ecp/profiles.py` | `core.model.ImpairmentProfile` |
-| Torso-Sway Anti-Shake | `ecp/kinematics/one_euro.py` | `vision.kinematics.OneEuroFilter` |
-| Obstacle TTC & Lens Occlusion | `ecp/vision/ttc.py` | `vision.hazard.ObstacleTtcEstimator` |
-| 56-D MediaPipe Sign Features | `ecp/sign/hand_features.py` | `vision.sign.CanonicalHandExtractor` |
-| Bayesian Context & Power Schedule | `ecp/arbitration/fusion.py` | `arbitration.ContextFusionScheduler` |
-| Preemptive Queue & Anti-Repeat | `ecp/arbitration/arbiter.py` | `arbitration.AlertArbiter` |
+| Torso-Sway Anti-Shake & Gait Gate | `ecp/kinematics/one_euro.py`, `ecp/vision/gait_keyframe.py` | `vision.kinematics.OneEuroFilter` |
+| 3D RANSAC Corridor & TTC | `ecp/vision/corridor3d.py`, `ecp/vision/ttc.py` | `vision.hazard.Corridor3dEstimator` |
+| 62-D MediaPipe Sign Spotter | `ecp/sign/hand_features.py`, `ecp/sign/temporal_spotter.py` | `vision.sign.TemporalSignSpotter` |
+| Kalman Belief & VoI Scheduler | `ecp/arbitration/kalman_belief.py`, `ecp/arbitration/voi_scheduler.py` | `arbitration.VoIChannelScheduler` |
+| Live YAMNet & Personal Sound | `ecp/audio/sound_radar.py` | `audio.SoundRadarEngine` |
+| Selective OCR & Face Registry | `ecp/ocr/vietnamese_ocr.py`, `ecp/vision/face_registry.py` | `vision.ocr` / `vision.face` |
+| Spatial & Dialogue Haptic Codec | `ecp/haptics/tactile_codec.py` | `haptics.TactileCodec` |
 | 0-Pixel 4s Incident Ring Buffer | `ecp/telemetry/ring_buffer.py` | `telemetry.PrivacySafeRingBuffer` |
-| Offline Recall / Miss / Latency Eval | `ecp/eval/metrics.py` | Desktop CLI over exported JSONL logs |
+| Offline Recall / Miss / Latency Eval | `ecp/eval/metrics.py`, `scripts/run_benchmarks.py` | Desktop CLI over exported JSONL logs |
 
 ---
 

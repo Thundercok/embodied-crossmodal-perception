@@ -46,6 +46,10 @@
   <h1>ECP v0.2 — Embodied Cross-Modal Perception Studio</h1>
   <div class="row">
     <span class="badge" id="hdr-schedule">Đang kết nối cảm biến...</span>
+    <select id="source-sel" onchange="setSource(this.value)">
+      <option value="camera">📷 Nguồn: Webcam sống</option>
+      <option value="scenario_walk">🎬 Mô phỏng đi bộ (Vật cản + Bậc thang + Biển hiệu)</option>
+    </select>
     <button id="tts-btn" onclick="toggleTTS()">🔇 Đang tắt tiếng</button>
     <button onclick="dumpTelemetry()">Dump 0-px JSONL (4s)</button>
   </div>
@@ -102,6 +106,10 @@
       <div class="row" style="margin-bottom:8px;">
         <input id="sound-name" type="text" placeholder="Tên âm thanh (vd: Chuông nhà)" style="flex:1;" />
         <button onclick="enrollSound()">Dạy âm thanh (mic)</button>
+      </div>
+      <div class="row" style="margin-bottom:8px;">
+        <input id="sign-phrase" type="text" placeholder="Câu ký hiệu mới (vd: Mở cửa giúp)" style="flex:1;" />
+        <button onclick="enrollSign()">✋ Dạy ký hiệu tay</button>
       </div>
       <div class="row" style="margin-bottom:6px;">
         <input id="face-name" type="text" placeholder="Tên người quen" style="flex:1;" />
@@ -236,6 +244,23 @@ async function enrollSound() {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ name_vi, has_consent: true })
   });
+}
+
+async function setSource(mode) {
+  await fetch("/api/source", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ mode })
+  });
+}
+
+async function enrollSign() {
+  const phrase_vi = document.getElementById("sign-phrase").value.trim();
+  if (!phrase_vi) return;
+  const r = await fetch("/api/sign/enroll", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ phrase_vi })
+  });
+  if (!r.ok) { const e = await r.json(); alert(e.detail); }
 }
 
 async function enrollFace() {
