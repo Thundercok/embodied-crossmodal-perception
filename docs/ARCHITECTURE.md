@@ -47,7 +47,7 @@ To allow **Dev 1 (Camera, Vision, Sign & Obstacle Haptics)** and **Dev 2 (Audio,
 | 56-D MediaPipe Sign Features | `ecp/sign/hand_features.py` | `vision.sign.CanonicalHandExtractor` |
 | Bayesian Context & Power Schedule | `ecp/arbitration/fusion.py` | `arbitration.ContextFusionScheduler` |
 | Sensor Governor (dwell, battery/thermal) | `ecp/arbitration/governor.py` | `arbitration.SensorGovernor` |
-| Preemptive Gate, Deferred Queue (ENV_SOUND and above) & Anti-Repeat | `ecp/arbitration/arbiter.py` | `arbitration.AlertArbiter` |
+| Preemptive Gate, Deferred Queue (ENV_SOUND and above; repeats share one slot, lowest priority evicted first) & Anti-Repeat | `ecp/arbitration/arbiter.py` | `arbitration.AlertArbiter` |
 | 0-Pixel 4s Incident Ring Buffer | `ecp/telemetry/ring_buffer.py` | `telemetry.PrivacySafeRingBuffer` |
 | Offline Recall / Miss / Latency Eval | `ecp/eval/metrics.py` | Desktop CLI over exported JSONL logs |
 

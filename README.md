@@ -14,7 +14,7 @@
 ---
 
 > **Development Status: Active — Phase 1 (Core Perception Math, Arbitration & Evaluation Harness).**
-> What exists today: a zero-dependency Python reference core (`ecp/`) covered by 140 deterministic unit tests on synthetic inputs (12 of them need `fastapi` + `httpx` and are skipped without them), an event-level metrics module (`ecp/eval/`) with no field data run through it yet, and a FastAPI *prompt-preview* stub (`server/`) that builds the Vietnamese system prompt but calls no VLM and accepts no image. `android/` holds only a planning README; no Kotlin code, trained model, or on-device measurement exists yet.
+> What exists today: a zero-dependency Python reference core (`ecp/`) covered by 161 deterministic unit tests on synthetic inputs (12 of them need `fastapi` + `httpx` and are skipped without them), an event-level metrics module (`ecp/eval/`) with no field data run through it yet, and a FastAPI *prompt-preview* stub (`server/`) that builds the Vietnamese system prompt but calls no VLM and accepts no image. `android/` holds only a planning README; no Kotlin code, trained model, or on-device measurement exists yet.
 >
 > *Lineage:* Evolved from our desktop hands-free intent inference work (`GestureFlow`), frozen at git tag `gestureflow-macos-final` and preserved under [`archive/gestureflow_macos_202612/`](archive/gestureflow_macos_202612/).
 
@@ -73,7 +73,7 @@ flowchart TD
 3. **$O(1)$ Bayesian Context Fusion & Preemptive Alert Arbiter (`ecp/arbitration/`):**
    Combines raw detector posteriors with `(ImpairmentProfile, MobilityState)` priors in a single pass over at most six tasks (not benchmarked), enforces per-zone anti-repeat cooldowns (with acute TTC-halving breakthrough), preempts ongoing OCR narration when a collision hazard appears, and guarantees profile-valid output channels. Voice requests reach the scheduler through `normalize_intent` (`ecp/arbitration/intent.py`), a fixed English/Vietnamese keyword table (with or without diacritics) for the four interactive intents; it is not a trained NLU model and has not been tested on real ASR transcripts.
 4. **0-Pixel Privacy-Safe Flight Recorder & Event Evaluator (`ecp/telemetry/`, `ecp/eval/`):**
-   Buffers 4.0 seconds of structural kinematics (refusing known raw-media keys and binary values unless explicitly consented) and computes event-level **Detection Recall**, **Miss Rate**, **95% Wilson Confidence Intervals**, **Idle False-Alarm Rate**, and **p50/p95 Latency (ms)**.
+   Buffers 4.0 seconds of structural kinematics (refusing known raw-media keys and binary values unless explicitly consented) and computes event-level **Detection Recall** (triggers matched one-to-one to same-category windows as a maximum matching), **Miss Rate**, **95% Wilson Confidence Intervals**, **Idle False-Alarm Rate**, and **p50/p95 Latency (ms)**.
 
 ---
 
@@ -96,7 +96,7 @@ embodied-crossmodal-perception/
 ├── docs/
 │   └── ARCHITECTURE.md          # Dev 1 <-> Dev 2 interface specification & sprint breakdown
 ├── tests/
-│   └── test_*.py                # 140 deterministic unit tests on synthetic inputs (no field data)
+│   └── test_*.py                # 161 deterministic unit tests on synthetic inputs (no field data)
 └── archive/
     └── gestureflow_macos_202612/# Frozen macOS Swift/CoreML GestureFlow milestone for reference
 ```
