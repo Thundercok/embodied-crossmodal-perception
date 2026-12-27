@@ -321,7 +321,9 @@ class StudioRuntime:
                     }
                     if homing_dec.modality == OutputModality.TTS_AUDIO:
                         self.speaker.speak(homing_dec.spoken_vi)
-                elif cat in ("person", "bicycle", "motorcycle", "car", "chair"):
+                elif cat in ("person", "bicycle", "motorcycle", "car", "chair") and (
+                    self.mobility == MobilityState.WALKING or belief.dz_mps < -0.15
+                ):
                     dec = self.scheduler.evaluate_hazard(belief, self.profile, self.mobility, now)
                     if dec.should_fire:
                         self._ecp_alerts += 1
@@ -522,8 +524,12 @@ class NameReq(BaseModel):
     has_consent: bool = False
 
 
+class TtsReq(BaseModel):
+    enabled: bool
+
+
 def create_studio_app(runtime: Optional[StudioRuntime] = None) -> FastAPI:
-    rt = runtime or StudioRuntime(enable_camera=True, enable_mic=True, enable_tts=True)
+    rt = runtime or StudioRuntime(enable_camera=True, enable_mic=True, enable_tts=False)
     app = FastAPI(title="ECP v0.2 Real-Sensor Studio", version="0.2.0")
     if STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -545,6 +551,13 @@ def create_studio_app(runtime: Optional[StudioRuntime] = None) -> FastAPI:
         rt.latest_state["mobility"] = req.mobility.value
         rt.latest_state["sensor_schedule"] = {"tier": tier, "fps": fps}
         return {"ok": True, "profile": req.profile.value, "mobility": req.mobility.value, "tier": tier}
+
+    @app.post("/api/tts")
+    def set_tts(req: TtsReq) -> dict:
+        rt.speaker.enabled = bool(req.enabled) and sys.platform == "darwin"
+        if not req.enabled:
+            rt.speaker.stop()
+        return {"ok": True, "tts_enabled": rt.speaker.enabled}
 
     @app.post("/api/homing")
     def set_homing(req: HomingReq) -> dict:

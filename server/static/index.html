@@ -46,6 +46,7 @@
   <h1>ECP v0.2 — Embodied Cross-Modal Perception Studio</h1>
   <div class="row">
     <span class="badge" id="hdr-schedule">Đang kết nối cảm biến...</span>
+    <button id="tts-btn" onclick="toggleTTS()">🔇 Đang tắt tiếng</button>
     <button onclick="dumpTelemetry()">Dump 0-px JSONL (4s)</button>
   </div>
 </header>
@@ -163,6 +164,19 @@
 
 <script>
 let currentProfile = "blind";
+let ttsEnabled = false;
+async function toggleTTS() {
+  ttsEnabled = !ttsEnabled;
+  const r = await fetch("/api/tts", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ enabled: ttsEnabled })
+  });
+  const d = await r.json();
+  ttsEnabled = !!d.tts_enabled;
+  const btn = document.getElementById("tts-btn");
+  btn.textContent = ttsEnabled ? "🔊 Đang bật giọng" : "🔇 Đang tắt tiếng";
+  btn.classList.toggle("active", ttsEnabled);
+}
 document.querySelectorAll("#profile-btns button").forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll("#profile-btns button").forEach(b => b.classList.remove("active"));
