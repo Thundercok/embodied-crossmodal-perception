@@ -56,6 +56,16 @@ class OneEuroFilter:
         return 1.0 / (1.0 + tau / dt)
 
     def filter(self, value: float, timestamp: float) -> float:
+        """
+        Filters one sample. A non-finite value or timestamp raises ValueError and leaves
+        the state untouched (one NaN landmark would otherwise turn every later output
+        into NaN). A timestamp earlier than the previous one restarts the filter at this
+        sample instead of differentiating across the clock jump.
+        """
+        if not (math.isfinite(value) and math.isfinite(timestamp)):
+            raise ValueError(f"Non-finite sample: value={value!r}, timestamp={timestamp!r}")
+        if self._last_time is not None and timestamp < self._last_time:
+            self.reset()
         if self._last_time is None:
             self._last_time = timestamp
             return self._x.apply(value, 1.0)
