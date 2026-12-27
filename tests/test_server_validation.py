@@ -36,6 +36,14 @@ class TestSceneRequestStatus(unittest.TestCase):
         assert problem is not None
         self.assertEqual(problem[0], 403)
 
+    def test_both_validators_report_the_same_problem(self) -> None:
+        for q in ("", "  ", "Có gì?"):
+            for consent in (True, False):
+                req = _req(q, consent)
+                problem = scene_request_error(req)
+                message = validate_scene_request(req)
+                self.assertEqual(problem[1] if problem else None, message, msg=(q, consent))
+
     def test_valid_request_passes(self) -> None:
         self.assertIsNone(scene_request_error(_req("Trước mặt tôi có gì?", True)))
         self.assertIsNone(validate_scene_request(_req("Trước mặt tôi có gì?", True)))
