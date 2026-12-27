@@ -6,7 +6,7 @@ YOLO + ML Kit primitives need higher-level semantic synthesis in concise Vietnam
 """
 
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from ecp.profiles import ImpairmentProfile, MobilityState
 
@@ -52,6 +52,19 @@ def validate_scene_request(req: SceneQueryRequest) -> Optional[str]:
     return None
 
 
+def scene_request_error(req: SceneQueryRequest) -> Optional[Tuple[int, str]]:
+    """
+    Maps a request problem to an HTTP status: 422 for a malformed request (empty
+    question), 403 for a missing frame-upload consent. None when the request is valid.
+    """
+    if not req.question_vi.strip():
+        return (422, "Câu hỏi trống.")
+    err = validate_scene_request(req)
+    if err is not None:
+        return (403, err)
+    return None
+
+
 def create_fastapi_app():
     """Lazy FastAPI factory so core unit tests run without requiring web server dependencies."""
     from fastapi import FastAPI, HTTPException
@@ -81,9 +94,9 @@ def create_fastapi_app():
             detected_objects=payload.detected_objects,
             ocr_snippets=payload.ocr_snippets,
         )
-        err = validate_scene_request(req)
-        if err is not None:
-            raise HTTPException(status_code=403, detail=err)
+        problem = scene_request_error(req)
+        if problem is not None:
+            raise HTTPException(status_code=problem[0], detail=problem[1])
         return {
             "system_prompt_vi": build_vietnamese_system_prompt(req.profile, req.mobility),
             "on_device_Anchors": {
