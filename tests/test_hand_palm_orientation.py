@@ -51,6 +51,14 @@ class TestPalmOrientation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 extract_canonical_56d(RIGHT_PALM_IN, handedness=bad)
 
+    def test_non_finite_landmark_rejected(self) -> None:
+        """A NaN/inf landmark used to yield NaN entries in the 56-D vector silently."""
+        for bad in (float("nan"), float("inf")):
+            pts = list(RIGHT_PALM_IN)
+            pts[3] = (bad, pts[3][1])
+            with self.assertRaises(ValueError):
+                extract_canonical_56d(pts)
+
 
 if __name__ == "__main__":
     unittest.main()

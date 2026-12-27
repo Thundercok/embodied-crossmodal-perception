@@ -63,6 +63,8 @@ def extract_canonical_56d(
     """
     if len(raw_points) != 21:
         raise ValueError(f"Expected 21 MediaPipe hand landmarks, got {len(raw_points)}")
+    if not all(math.isfinite(c) for p in raw_points for c in p):
+        raise ValueError("Hand landmarks must be finite (got NaN or inf)")
     hand_label: Optional[str] = None
     if handedness is not None:
         hand_label = handedness.strip().lower()
