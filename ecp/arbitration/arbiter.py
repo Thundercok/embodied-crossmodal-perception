@@ -10,6 +10,7 @@ Adapts `IntentArbiter.swift` for assistive sensory feedback:
 """
 
 from dataclasses import dataclass
+import math
 from typing import Dict, Optional, Tuple
 
 from ecp.profiles import (
@@ -40,13 +41,17 @@ class AlertArbiter:
         hazard_cooldown_s: float = 2.5,
         info_cooldown_s: float = 5.0,
         min_confidence: float = 0.50,
+        clock_regression_tolerance_s: float = 0.5,
     ) -> None:
         self.hazard_cooldown_s = hazard_cooldown_s
         self.info_cooldown_s = info_cooldown_s
         self.min_confidence = min_confidence
+        self.clock_regression_tolerance_s = clock_regression_tolerance_s
 
         self._last_fired_at: Dict[Tuple[str, DirectionZone], float] = {}
         self._last_ttc: Dict[Tuple[str, DirectionZone], float] = {}
+        self._last_priority: Dict[Tuple[str, DirectionZone], AlertPriority] = {}
+        self._last_now: Optional[float] = None
         self._active_priority: AlertPriority = AlertPriority.CONVERSATION
         self._active_until: float = 0.0
         self._sequence_id: int = 0
@@ -65,10 +70,27 @@ class AlertArbiter:
         Decides whether `event` should fire, be suppressed (anti-repeat / low confidence),
         or preempt ongoing lower-priority speech/haptics.
         """
-        if event.priority < AlertPriority.SOS_EMERGENCY and event.confidence < self.min_confidence:
+        # `not (x >= t)` also rejects NaN confidences, which `x < t` lets through.
+        if event.priority < AlertPriority.SOS_EMERGENCY and not (
+            event.confidence >= self.min_confidence
+        ):
             return None
 
         now = event.timestamp
+        if not math.isfinite(now):
+            return None
+        if self._last_now is not None and now < self._last_now - self.clock_regression_tolerance_s:
+            # Clock discontinuity (source reset / mixed clocks): stale cooldowns would
+            # otherwise suppress every hazard until the new clock catches up.
+            # Small reorderings (< tolerance) between producer threads are tolerated.
+            self._last_fired_at.clear()
+            self._last_ttc.clear()
+            self._last_priority.clear()
+            self._active_priority = AlertPriority.CONVERSATION
+            self._active_until = 0.0
+            self._last_now = None
+        self._last_now = now if self._last_now is None else max(self._last_now, now)
+        ttc = event.ttc_s if (event.ttc_s is not None and math.isfinite(event.ttc_s)) else None
         if now >= self._active_until:
             self._active_priority = AlertPriority.CONVERSATION
 
@@ -89,12 +111,15 @@ class AlertArbiter:
 
         prev_time = self._last_fired_at.get(key)
         if prev_time is not None and (now - prev_time) < cooldown:
-            # Allow early breakthrough ONLY if TTC rapidly halved into critical impact (< 1.2s)
+            # Breakthrough if the same (category, direction) escalated to a higher priority
+            # tier (e.g. "obstacle" narrated as scene info, now a collision hazard), or if
+            # TTC rapidly halved into critical impact (< 1.2s).
             prev_ttc = self._last_ttc.get(key)
-            escalated = (
-                event.ttc_s is not None
-                and event.ttc_s < 1.2
-                and (prev_ttc is None or event.ttc_s <= 0.55 * prev_ttc)
+            prev_priority = self._last_priority.get(key, AlertPriority.CONVERSATION)
+            escalated = event.priority > prev_priority or (
+                ttc is not None
+                and ttc < 1.2
+                and (prev_ttc is None or ttc <= 0.55 * prev_ttc)
             )
             if not escalated:
                 return None
@@ -109,10 +134,12 @@ class AlertArbiter:
 
         self._sequence_id += 1
         self._last_fired_at[key] = now
-        if event.ttc_s is not None:
-            self._last_ttc[key] = event.ttc_s
+        self._last_priority[key] = event.priority
+        if ttc is not None:
+            self._last_ttc[key] = ttc
         self._active_priority = event.priority
         self._active_until = now + utterance_duration_s
+        self._prune(now)
 
         return DispatchedAlert(
             event=event,
@@ -122,9 +149,21 @@ class AlertArbiter:
             sequence_id=self._sequence_id,
         )
 
+    def _prune(self, now: float, max_keys: int = 256) -> None:
+        """Bounds memory when categories are open-ended (e.g. per-person face labels)."""
+        if len(self._last_fired_at) <= max_keys:
+            return
+        horizon = max(self.hazard_cooldown_s, self.info_cooldown_s)
+        for key in [k for k, t in self._last_fired_at.items() if now - t >= horizon]:
+            self._last_fired_at.pop(key, None)
+            self._last_ttc.pop(key, None)
+            self._last_priority.pop(key, None)
+
     def reset(self) -> None:
         self._last_fired_at.clear()
         self._last_ttc.clear()
+        self._last_priority.clear()
+        self._last_now = None
         self._active_priority = AlertPriority.CONVERSATION
         self._active_until = 0.0
         self._sequence_id = 0
