@@ -14,7 +14,7 @@
 ---
 
 > **Development Status: Active — Phase 1 (Core Perception Math, Arbitration & Evaluation Harness).**
-> The Python reference core (`ecp/`), FastAPI scene-narration contract (`server/`), and quantitative evaluation suite (`tests/`) are implemented and verified. The native Android client (`android/`, Kotlin + Jetpack Compose + CameraX + LiteRT) is entering Sprint 1 implementation.
+> What exists today: a zero-dependency Python reference core (`ecp/`) covered by 13 synthetic unit tests, an event-level metrics module (`ecp/eval/`) with no field data run through it yet, and a FastAPI *prompt-preview* stub (`server/`) that builds the Vietnamese system prompt but calls no VLM and accepts no image. `android/` holds only a planning README; no Kotlin code, trained model, or on-device measurement exists yet.
 >
 > *Lineage:* Evolved from our desktop hands-free intent inference work (`GestureFlow`), frozen at git tag `gestureflow-macos-final` and preserved under [`archive/gestureflow_macos_202612/`](archive/gestureflow_macos_202612/).
 
@@ -38,8 +38,8 @@ Dedicated assistive wearables (e.g., smart glasses) remain cost-prohibitive in d
 ### Hard Operational Constraints
 1. **Hands-free & White-Cane Complementary:** On-device obstacle and stair warnings run locally with bounded latency and explicitly **complement** (never replace) a physical white cane.
 2. **Torso-Sway & Mis-Touch Resilience:** Must filter walking camera oscillation, detect lens occlusion by clothing/hands, lock accidental screen touches while walking, and suppress repetitive obstacle chatter.
-3. **Thermal & Battery Envelope:** Cascaded sensor scheduling avoids burning 30 FPS across YOLO, ML Kit, MediaPipe, and YAMNet simultaneously.
-4. **Strict Biometric Consent:** Faces, raw images, and raw voice audio are **never** stored or uploaded without explicit prior opt-in consent. Diagnostic telemetry uses a 0-pixel, 0-audio structural ring buffer.
+3. **Thermal & Battery Envelope (target):** Cascaded sensor scheduling should avoid burning 30 FPS across YOLO, ML Kit, MediaPipe, and YAMNet simultaneously. The current reference scheduler picks a camera FPS from profile, mobility state, and voice intent only; it has no battery, thermal, IMU, or luma input yet.
+4. **Strict Biometric Consent:** Faces, raw images, and raw voice audio are **never** stored or uploaded without explicit prior opt-in consent. Diagnostic telemetry goes through a ring buffer that refuses known raw-media keys and binary blobs unless consent is set (a guard, not a schema: it cannot detect pixels stored under arbitrary numeric fields).
 
 ---
 
@@ -48,7 +48,7 @@ Dedicated assistive wearables (e.g., smart glasses) remain cost-prohibitive in d
 ```mermaid
 flowchart TD
     Sensors["Chest Smartphone Sensors<br/>(CameraX, Bluetooth Mic, IMU, Hardware Buttons)"]
-    Sensors --> Gate["3-Tier Cascaded Power Scheduler<br/>(IMU + Luma Wake-Up)"]
+    Sensors --> Gate["3-Tier Sensor Scheduler<br/>(profile + mobility + voice intent; IMU/luma wake-up planned)"]
 
     Gate --> Vision["Dev 1: On-Device Vision & Sign<br/>(YOLO-Nano / LiteRT, ML Kit OCR, MobileFaceNet, MediaPipe 21-Joint)"]
     Gate --> Audio["Dev 2: On-Device Audio & Speech<br/>(YAMNet Env Sound, vi-VN ASR)"]
@@ -58,7 +58,7 @@ flowchart TD
     Math --> Fusion
 
     Fusion --> Arbiter["Preemptive Priority Alert Arbiter<br/>(SOS > Collision TTC > Env Sound > Scene/OCR > Chat)"]
-    Vision -. "Opt-in Cloud Fallback" .-> VLM["FastAPI Vietnamese VLM Gateway"]
+    Vision -. "Opt-in Cloud Fallback" .-> VLM["FastAPI Vietnamese VLM Gateway (planned; prompt-preview stub today)"]
     VLM --> Arbiter
 
     Arbiter --> Out["Profile-Safe Sensory Routing<br/>(vi-VN TTS | High-Contrast Captions | 3D Avatar | Haptic Codes)"]
@@ -71,9 +71,9 @@ flowchart TD
 2. **56-D Canonical Invariant Sign Representation (`ecp/sign/hand_features.py`):**
    Normalizes MediaPipe's 21 hand landmarks for translation, palm-scale, in-plane rotation, and left/right handedness, guarded by a 25%-extended upper-head proximity gate so scratching the head or adjusting glasses does not misfire as sign language.
 3. **$O(1)$ Bayesian Context Fusion & Preemptive Alert Arbiter (`ecp/arbitration/`):**
-   Combines raw detector posteriors with `(ImpairmentProfile, MobilityState)` priors in microseconds, enforces per-zone anti-repeat cooldowns (with acute TTC-halving breakthrough), preempts ongoing OCR narration when a collision hazard appears, and guarantees profile-valid output channels.
+   Combines raw detector posteriors with `(ImpairmentProfile, MobilityState)` priors in a single pass over at most six tasks (not benchmarked), enforces per-zone anti-repeat cooldowns (with acute TTC-halving breakthrough), preempts ongoing OCR narration when a collision hazard appears, and guarantees profile-valid output channels.
 4. **0-Pixel Privacy-Safe Flight Recorder & Event Evaluator (`ecp/telemetry/`, `ecp/eval/`):**
-   Buffers 4.0 seconds of structural kinematics (rejecting raw pixels, face embeddings, or audio bytes unless explicitly consented) and computes event-level **Detection Recall**, **Miss Rate**, **95% Wilson Confidence Intervals**, **Idle False-Alarm Rate**, and **p50/p95 Latency (ms)**.
+   Buffers 4.0 seconds of structural kinematics (refusing known raw-media keys and binary values unless explicitly consented) and computes event-level **Detection Recall**, **Miss Rate**, **95% Wilson Confidence Intervals**, **Idle False-Alarm Rate**, and **p50/p95 Latency (ms)**.
 
 ---
 
@@ -92,11 +92,11 @@ embodied-crossmodal-perception/
 ├── server/
 │   └── app.py                   # FastAPI Vietnamese scene-description gateway (consent-gated)
 ├── android/
-│   └── README.md                # Native Kotlin / Jetpack Compose / CameraX module & sprint plan
+│   └── README.md                # Android sprint plan only (no Kotlin code yet)
 ├── docs/
 │   └── ARCHITECTURE.md          # Dev 1 <-> Dev 2 interface specification & sprint breakdown
 ├── tests/
-│   └── test_ecp_core.py         # Deterministic unit tests for all mathematical & routing invariants
+│   └── test_ecp_core.py         # 13 deterministic unit tests on synthetic inputs
 └── archive/
     └── gestureflow_macos_202612/# Frozen macOS Swift/CoreML GestureFlow milestone for reference
 ```
