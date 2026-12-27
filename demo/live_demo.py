@@ -535,10 +535,16 @@ def main() -> int:
     prev_t = time.monotonic()
     fps = 0.0
 
+    win_name = "ECP Live Demo — YOLO11n + TTC + 6 Profiles"
+    cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
+    cv2.resizeWindow(win_name, 1080, 640)
+    brought_to_front = False
+
     try:
         while True:
             ok, frame = cap.read()
             if not ok:
+                print("WARNING: Camera frame read returned False; stopping.", file=sys.stderr)
                 break
             now = time.monotonic()
             dt = max(1e-3, now - prev_t)
@@ -547,7 +553,21 @@ def main() -> int:
 
             dets, occ = engine.process_frame(frame, timestamp=now, speaker=speaker)
             vis = draw_hud(frame, engine, dets, occ, fps, now)
-            cv2.imshow("ECP Live Demo — YOLO11n + TTC + 6 Profiles", vis)
+            cv2.imshow(win_name, vis)
+
+            if not brought_to_front:
+                brought_to_front = True
+                if sys.platform == "darwin":
+                    subprocess.Popen(
+                        [
+                            "osascript",
+                            "-e",
+                            'tell application "System Events" to set frontmost of every process whose unix id is '
+                            f'{os.getpid()} to true',
+                        ],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
