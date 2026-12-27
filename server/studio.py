@@ -759,10 +759,22 @@ def main() -> int:
     import webbrowser
     import uvicorn
 
-    if not args.no_browser:
-        threading.Timer(1.2, lambda: webbrowser.open(f"http://{args.host}:{args.port}")).start()
-
     app = create_studio_app()
+    if not args.no_browser:
+        url = f"http://{args.host}:{args.port}"
+
+        def _open_when_ready() -> None:
+            for _ in range(80):
+                try:
+                    with urllib.request.urlopen(f"{url}/api/state", timeout=0.5) as resp:
+                        if resp.status == 200:
+                            webbrowser.open(url)
+                            return
+                except Exception:
+                    time.sleep(0.25)
+
+        threading.Thread(target=_open_when_ready, daemon=True).start()
+
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 
