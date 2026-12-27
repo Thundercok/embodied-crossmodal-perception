@@ -18,7 +18,7 @@ To allow **Dev 1 (Camera, Vision, Sign & Obstacle Haptics)** and **Dev 2 (Audio,
 }
 ```
 - **`priority` tiers:**
-  - `50` (`SOS_EMERGENCY`): Immediate dispatch + caregiver notification; bypasses all cooldowns.
+  - `50` (`SOS_EMERGENCY`): Highest priority; bypasses all cooldowns (caregiver notification is not implemented).
   - `40` (`COLLISION_HAZARD`): Approaching obstacle (`ttc_s <= 2.5`), stairs/drop-off, or occluded lens while walking; preempts ongoing TTS narration.
   - `30` (`ENV_SOUND_ALERT`): YAMNet vehicle horn, siren, doorbell, or name/call detection.
   - `20` (`SCENE_AND_OCR`): Signage text (filtered for blur/confidence abstention), cloud VLM scene summary, or familiar-face match.
@@ -47,7 +47,7 @@ To allow **Dev 1 (Camera, Vision, Sign & Obstacle Haptics)** and **Dev 2 (Audio,
 | 56-D MediaPipe Sign Features | `ecp/sign/hand_features.py` | `vision.sign.CanonicalHandExtractor` |
 | Bayesian Context & Power Schedule | `ecp/arbitration/fusion.py` | `arbitration.ContextFusionScheduler` |
 | Sensor Governor (dwell, battery/thermal) | `ecp/arbitration/governor.py` | `arbitration.SensorGovernor` |
-| Preemptive Queue & Anti-Repeat | `ecp/arbitration/arbiter.py` | `arbitration.AlertArbiter` |
+| Preemptive Gate, Deferred Queue (ENV_SOUND and above) & Anti-Repeat | `ecp/arbitration/arbiter.py` | `arbitration.AlertArbiter` |
 | 0-Pixel 4s Incident Ring Buffer | `ecp/telemetry/ring_buffer.py` | `telemetry.PrivacySafeRingBuffer` |
 | Offline Recall / Miss / Latency Eval | `ecp/eval/metrics.py` | Desktop CLI over exported JSONL logs |
 

@@ -9,9 +9,10 @@ Adapts `IntentArbiter.swift` for assistive sensory feedback:
 3. Enforces sensory-safe output modality routing per `ImpairmentProfile`.
 """
 
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, replace
 import math
-from typing import Dict, Optional, Tuple
+from typing import Deque, Dict, List, Optional, Tuple
 
 from ecp.profiles import (
     AlertPriority,
@@ -42,11 +43,14 @@ class AlertArbiter:
         info_cooldown_s: float = 5.0,
         min_confidence: float = 0.50,
         clock_regression_tolerance_s: float = 0.5,
+        deferred_max_age_s: float = 8.0,
+        deferred_capacity: int = 16,
     ) -> None:
         self.hazard_cooldown_s = hazard_cooldown_s
         self.info_cooldown_s = info_cooldown_s
         self.min_confidence = min_confidence
         self.clock_regression_tolerance_s = clock_regression_tolerance_s
+        self.deferred_max_age_s = deferred_max_age_s
 
         self._last_fired_at: Dict[Tuple[str, DirectionZone], float] = {}
         self._last_ttc: Dict[Tuple[str, DirectionZone], float] = {}
@@ -55,10 +59,18 @@ class AlertArbiter:
         self._active_priority: AlertPriority = AlertPriority.CONVERSATION
         self._active_until: float = 0.0
         self._sequence_id: int = 0
+        # Alerts (ENV_SOUND_ALERT and above) that arrived while a higher-priority alert
+        # was playing. They are queued, not dropped, and re-offered by `next_deferred`
+        # (e.g. a doorbell for a DEAF user during a collision warning).
+        self._deferred: Deque[PerceptionEvent] = deque(maxlen=max(1, deferred_capacity))
 
     @property
     def sequence_id(self) -> int:
         return self._sequence_id
+
+    @property
+    def deferred(self) -> List[PerceptionEvent]:
+        return list(self._deferred)
 
     def evaluate(
         self,
@@ -89,6 +101,7 @@ class AlertArbiter:
             self._active_priority = AlertPriority.CONVERSATION
             self._active_until = 0.0
             self._last_now = None
+            self._deferred.clear()
         self._last_now = now if self._last_now is None else max(self._last_now, now)
         ttc = event.ttc_s if (event.ttc_s is not None and math.isfinite(event.ttc_s)) else None
         if now >= self._active_until:
@@ -96,6 +109,8 @@ class AlertArbiter:
 
         # Block lower-priority chatter while a higher-priority alert is still being delivered
         if now < self._active_until and event.priority < self._active_priority:
+            if event.priority >= AlertPriority.ENV_SOUND_ALERT:
+                self._deferred.append(event)
             return None
 
         key = (event.category, event.direction)
@@ -149,6 +164,33 @@ class AlertArbiter:
             sequence_id=self._sequence_id,
         )
 
+    def next_deferred(
+        self,
+        now: float,
+        profile: ImpairmentProfile,
+        utterance_duration_s: float = 1.4,
+    ) -> Optional[DispatchedAlert]:
+        """
+        Re-offers the highest-priority (then oldest) queued alert once the alert that
+        blocked it has finished. Call it after each playback ends or on a periodic tick.
+        Entries older than `deferred_max_age_s` are discarded. The event goes through
+        `evaluate` again with `timestamp=now`, so anti-repeat cooldowns still apply.
+        """
+        if not math.isfinite(now) or now < self._active_until:
+            return None
+        while self._deferred:
+            fresh = [e for e in self._deferred if now - e.timestamp <= self.deferred_max_age_s]
+            self._deferred.clear()
+            if not fresh:
+                return None
+            best = max(fresh, key=lambda e: (int(e.priority), -e.timestamp))
+            fresh.remove(best)
+            self._deferred.extend(fresh)
+            dispatched = self.evaluate(replace(best, timestamp=now), profile, utterance_duration_s)
+            if dispatched is not None:
+                return dispatched
+        return None
+
     def _prune(self, now: float, max_keys: int = 256) -> None:
         """Bounds memory when categories are open-ended (e.g. per-person face labels)."""
         if len(self._last_fired_at) <= max_keys:
@@ -167,3 +209,4 @@ class AlertArbiter:
         self._active_priority = AlertPriority.CONVERSATION
         self._active_until = 0.0
         self._sequence_id = 0
+        self._deferred.clear()
