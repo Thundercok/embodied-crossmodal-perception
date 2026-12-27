@@ -14,7 +14,7 @@
 ---
 
 > **Development Status: Active — Phase 1 (Core Perception Math, Arbitration & Evaluation Harness).**
-> What exists today: a zero-dependency Python reference core (`ecp/`) covered by 107 deterministic unit tests on synthetic inputs (1 of them needs `fastapi` and is skipped without it), an event-level metrics module (`ecp/eval/`) with no field data run through it yet, and a FastAPI *prompt-preview* stub (`server/`) that builds the Vietnamese system prompt but calls no VLM and accepts no image. `android/` holds only a planning README; no Kotlin code, trained model, or on-device measurement exists yet.
+> What exists today: a zero-dependency Python reference core (`ecp/`) covered by 139 deterministic unit tests on synthetic inputs (12 of them need `fastapi` + `httpx` and are skipped without them), an event-level metrics module (`ecp/eval/`) with no field data run through it yet, and a FastAPI *prompt-preview* stub (`server/`) that builds the Vietnamese system prompt but calls no VLM and accepts no image. `android/` holds only a planning README; no Kotlin code, trained model, or on-device measurement exists yet.
 >
 > *Lineage:* Evolved from our desktop hands-free intent inference work (`GestureFlow`), frozen at git tag `gestureflow-macos-final` and preserved under [`archive/gestureflow_macos_202612/`](archive/gestureflow_macos_202612/).
 
@@ -71,7 +71,7 @@ flowchart TD
 2. **56-D Canonical Invariant Sign Representation (`ecp/sign/hand_features.py`):**
    Normalizes MediaPipe's 21 hand landmarks for translation, palm-scale, in-plane rotation, and left/right handedness (taken from MediaPipe's handedness label when supplied, so palm-in and palm-out stay distinct; otherwise inferred geometrically, which merges them), guarded by a 25%-extended upper-head proximity gate so scratching the head or adjusting glasses does not misfire as sign language.
 3. **$O(1)$ Bayesian Context Fusion & Preemptive Alert Arbiter (`ecp/arbitration/`):**
-   Combines raw detector posteriors with `(ImpairmentProfile, MobilityState)` priors in a single pass over at most six tasks (not benchmarked), enforces per-zone anti-repeat cooldowns (with acute TTC-halving breakthrough), preempts ongoing OCR narration when a collision hazard appears, and guarantees profile-valid output channels.
+   Combines raw detector posteriors with `(ImpairmentProfile, MobilityState)` priors in a single pass over at most six tasks (not benchmarked), enforces per-zone anti-repeat cooldowns (with acute TTC-halving breakthrough), preempts ongoing OCR narration when a collision hazard appears, and guarantees profile-valid output channels. Voice requests reach the scheduler through `normalize_intent` (`ecp/arbitration/intent.py`), a fixed English/Vietnamese keyword table (with or without diacritics) for the four interactive intents; it is not a trained NLU model and has not been tested on real ASR transcripts.
 4. **0-Pixel Privacy-Safe Flight Recorder & Event Evaluator (`ecp/telemetry/`, `ecp/eval/`):**
    Buffers 4.0 seconds of structural kinematics (refusing known raw-media keys and binary values unless explicitly consented) and computes event-level **Detection Recall**, **Miss Rate**, **95% Wilson Confidence Intervals**, **Idle False-Alarm Rate**, and **p50/p95 Latency (ms)**.
 
@@ -86,7 +86,7 @@ embodied-crossmodal-perception/
 │   ├── kinematics/one_euro.py   # Speed-adaptive 1€ anti-shake filter
 │   ├── vision/ttc.py            # Optical divergence Time-to-Collision & lens occlusion check
 │   ├── sign/hand_features.py    # 56-D invariant MediaPipe hand features & face-proximity gate
-│   ├── arbitration/             # Bayesian context fusion, 3-tier power schedule & AlertArbiter
+│   ├── arbitration/             # Bayesian context fusion, 3-tier power schedule, voice-intent keywords & AlertArbiter
 │   ├── telemetry/ring_buffer.py # 0-pixel / 0-audio consent-enforcing 4s flight recorder
 │   └── eval/metrics.py          # Recall, miss rate, Wilson CI, idle FA/min & p50/p95 latency
 ├── server/
@@ -96,7 +96,7 @@ embodied-crossmodal-perception/
 ├── docs/
 │   └── ARCHITECTURE.md          # Dev 1 <-> Dev 2 interface specification & sprint breakdown
 ├── tests/
-│   └── test_*.py                # 107 deterministic unit tests on synthetic inputs (no field data)
+│   └── test_*.py                # 139 deterministic unit tests on synthetic inputs (no field data)
 └── archive/
     └── gestureflow_macos_202612/# Frozen macOS Swift/CoreML GestureFlow milestone for reference
 ```
@@ -121,6 +121,7 @@ Optional FastAPI scene-narration server setup:
 
 ```bash
 pip install -e ".[server,dev]"
+pip install httpx   # only for the endpoint tests (FastAPI TestClient)
 uvicorn server.app:create_fastapi_app --factory --reload --port 8000
 ```
 
