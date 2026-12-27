@@ -19,5 +19,8 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Install core dependencies
+        run: pip install numpy
+
       - name: Run deterministic unit tests
         run: python3 -m unittest discover -s tests -p "test_*.py" -v

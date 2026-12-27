@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ECP v0.2 — Embodied Cross-Modal Perception Studio</title>
+  <style>
+    :root {
+      --bg: #0b0f17; --card: #121824; --border: #232d42;
+      --text: #e8eef7; --muted: #8a99b2; --accent: #38bdf8;
+      --ok: #34d399; --warn: #fbbf24; --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--border); background: #0f1420; }
+    header h1 { margin: 0; font-size: 16px; letter-spacing: 0.3px; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #1a2538; color: var(--accent); border: 1px solid var(--border); }
+    .grid { display: grid; grid-template-columns: 380px 1fr; gap: 14px; padding: 14px; max-width: 1440px; margin: 0 auto; }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .card h2 { margin: 0 0 10px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
+    .profiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; }
+    button, select, input { background: #1a2335; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button.active { background: #0c4a6e; border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.danger { background: #451a1a; border-color: #7f1d1d; }
+    .caption-box { background: #090d14; border: 1px solid var(--accent); border-radius: 10px; padding: 14px; font-size: 20px; font-weight: 600; line-height: 1.35; min-height: 82px; margin-bottom: 10px; }
+    .haptic-bar { font-family: monospace; font-size: 14px; color: var(--warn); background: #1c1910; border: 1px solid #4d3c11; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .video-wrap { position: relative; border-radius: 10px; overflow: hidden; background: #000; border: 1px solid var(--border); }
+    .video-wrap img { width: 100%; display: block; max-height: 380px; object-fit: contain; }
+    .xray-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    @media (max-width: 1100px) { .xray-grid { grid-template-columns: 1fr; } }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #1d273b; }
+    .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--danger); }
+    .polar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center; }
+    .sector { background: #0d131f; border: 1px solid var(--border); border-radius: 8px; padding: 8px 4px; font-size: 12px; }
+    .sector.safe { border-color: var(--ok); background: #0b241c; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>ECP v0.2 — Embodied Cross-Modal Perception Studio</h1>
+  <div class="row">
+    <span class="badge" id="hdr-schedule">Đang kết nối cảm biến...</span>
+    <button onclick="dumpTelemetry()">Dump 0-px JSONL (4s)</button>
+  </div>
+</header>
+
+<div class="grid">
+  <!-- LEFT: Adaptive 6-Profile Assistive Phone View -->
+  <div>
+    <div class="card">
+      <h2>1. Hồ sơ người dùng (6 trường hợp)</h2>
+      <div class="profiles" id="profile-btns">
+        <button data-p="blind" class="active">1. Khiếm thị</button>
+        <button data-p="deaf">2. Khiếm thính</button>
+        <button data-p="mute">3. Không nói được</button>
+        <button data-p="deaf_mute">4. Điếc &amp; Câm</button>
+        <button data-p="blind_mute">5. Mù &amp; Câm</button>
+        <button data-p="blind_deaf">6. Mù &amp; Điếc</button>
+      </div>
+      <div class="row">
+        <label style="font-size:12px;color:var(--muted)">Trạng thái:</label>
+        <select id="mobility-sel" onchange="syncProfile()">
+          <option value="walking">Đang đi bộ (Walking)</option>
+          <option value="stationary">Đứng yên (Stationary)</option>
+          <option value="conversing">Đang hội thoại (Conversing)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Đầu ra thích ứng theo hồ sơ</h2>
+      <div class="caption-box" id="caption-box">Đang khởi động...</div>
+      <div class="haptic-bar" id="haptic-box">Haptic: chờ tín hiệu...</div>
+      <div class="row" style="margin-bottom:8px;">
+        <input id="ask-input" type="text" placeholder="Hỏi cảnh: Trước mặt có gì?" style="flex:1;" />
+        <button onclick="askScene()">Hỏi (vi-VN)</button>
+        <button onclick="startVoiceAsk()">🎙️ Nói</button>
+      </div>
+      <div class="row">
+        <button onclick="triggerOCR()">📖 Đọc chữ (ANE vi-VT)</button>
+        <select id="homing-sel" onchange="setHoming(this.value)">
+          <option value="">🎯 Tìm đồ vật: Tắt</option>
+          <option value="bottle">Tìm: Chai nước</option>
+          <option value="cell phone">Tìm: Điện thoại</option>
+          <option value="cup">Tìm: Ly / Cốc</option>
+          <option value="book">Tìm: Sách</option>
+          <option value="chair">Tìm: Ghế</option>
+          <option value="backpack">Tìm: Ba lô</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Cá nhân hóa &amp; Quyền riêng tư</h2>
+      <div class="row" style="margin-bottom:8px;">
+        <input id="sound-name" type="text" placeholder="Tên âm thanh (vd: Chuông nhà)" style="flex:1;" />
+        <button onclick="enrollSound()">Dạy âm thanh (mic)</button>
+      </div>
+      <div class="row" style="margin-bottom:6px;">
+        <input id="face-name" type="text" placeholder="Tên người quen" style="flex:1;" />
+        <button onclick="enrollFace()">Lưu mặt</button>
+        <button class="danger" onclick="purgeFaces()">Xóa hết</button>
+      </div>
+      <label style="font-size:12px;color:var(--muted);">
+        <input id="face-consent" type="checkbox" /> Tôi đồng ý lưu vector khuôn mặt cục bộ
+      </label>
+      <div id="enrolled-info" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Engine X-Ray -->
+  <div>
+    <div class="card">
+      <h2>Camera sống + Khung xương 21 khớp + Kalman Tracks</h2>
+      <div class="video-wrap">
+        <img src="/api/video.mjpg" alt="ECP Live Camera" />
+      </div>
+    </div>
+
+    <div class="xray-grid">
+      <div class="card">
+        <h2>Hành lang 3D &amp; Hướng thoáng (10h–2h)</h2>
+        <div class="polar" id="polar-grid"></div>
+        <div id="gait-info" style="font-size:12px;color:var(--muted);margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Kalman Beliefs &amp; Giảm nhiễu (Baseline vs ECP)</h2>
+        <div id="spam-stats" style="font-size:13px;margin-bottom:8px;"></div>
+        <table>
+          <thead><tr><th>Vật thể</th><th>Hướng</th><th>Z (m)</th><th>dZ/dt</th><th>P(va chạm)</th></tr></thead>
+          <tbody id="tracks-body"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Mic sống YAMNet &amp; Ký hiệu 62-D</h2>
+        <div id="sound-info" style="font-size:13px;margin-bottom:6px;"></div>
+        <div id="sign-info" style="font-size:13px;color:var(--accent);"></div>
+      </div>
+
+      <div class="card">
+        <h2>Độ trễ thật (Offline On-Device vs Cloud/Local VLM)</h2>
+        <table>
+          <thead><tr><th>Tác vụ</th><th>Runtime</th><th>Độ trễ đo</th></tr></thead>
+          <tbody id="latency-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentProfile = "blind";
+document.querySelectorAll("#profile-btns button").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll("#profile-btns button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentProfile = btn.dataset.p;
+    syncProfile();
+  };
+});
+
+async function syncProfile() {
+  const mobility = document.getElementById("mobility-sel").value;
+  await fetch("/api/profile", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ profile: currentProfile, mobility })
+  });
+}
+
+async function setHoming(target) {
+  await fetch("/api/homing", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ target: target || null })
+  });
+}
+
+async function triggerOCR() {
+  const r = await fetch("/api/ocr/read", { method: "POST" });
+  const d = await r.json();
+  document.getElementById("caption-box").textContent = d.abstained ? (d.reason_vi || "Chưa đọc được chữ") : ("OCR: " + d.text_vi);
+}
+
+async function askScene() {
+  const q = document.getElementById("ask-input").value.trim() || "Trước mặt tôi có gì?";
+  const r = await fetch("/api/ask", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ question_vi: q })
+  });
+  const d = await r.json();
+  document.getElementById("caption-box").textContent = d.answer_vi;
+}
+
+function startVoiceAsk() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert("Trình duyệt không hỗ trợ SpeechRecognition; hãy gõ câu hỏi."); return; }
+  const rec = new SR();
+  rec.lang = "vi-VN";
+  rec.onresult = (e) => {
+    document.getElementById("ask-input").value = e.results[0][0].transcript;
+    askScene();
+  };
+  rec.start();
+}
+
+async function enrollSound() {
+  const name_vi = document.getElementById("sound-name").value.trim();
+  if (!name_vi) return;
+  await fetch("/api/audio/enroll", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ name_vi, has_consent: true })
+  });
+}
+
+async function enrollFace() {
+  const name_vi = document.getElementById("face-name").value.trim();
+  const has_consent = document.getElementById("face-consent").checked;
+  const r = await fetch("/api/face/enroll", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ name_vi, has_consent })
+  });
+  if (!r.ok) { const e = await r.json(); alert(e.detail); }
+}
+
+async function purgeFaces() {
+  await fetch("/api/face/purge", { method: "DELETE" });
+}
+
+async function dumpTelemetry() {
+  const r = await fetch("/api/telemetry/dump", { method: "POST" });
+  const d = await r.json();
+  alert(`Đã lưu ${d.records} bản ghi 0-pixel vào ${d.file}`);
+}
+
+function connectWS() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws/state`);
+  ws.onmessage = (ev) => {
+    const s = JSON.parse(ev.data);
+    document.getElementById("caption-box").textContent = s.caption_vi || "";
+    document.getElementById("haptic-box").textContent = s.haptic
+      ? `HAPTIC [${s.haptic.label}]: ${JSON.stringify(s.haptic.pattern_ms)} ms`
+      : "Haptic: yên lặng";
+
+    const pc = s.polar_clearance_m || {};
+    const safest = String(s.safest_clock_hour || 12);
+    document.getElementById("polar-grid").innerHTML = ["10","11","12","1","2"].map(h =>
+      `<div class="sector ${h===safest?'safe':''}"><b>${h}h</b><br>${(pc[h]??4.5).toFixed(1)}m</div>`
+    ).join("");
+
+    const g = s.gait || {};
+    document.getElementById("gait-info").innerHTML =
+      `Gait Gate: <span class="${g.status==='ok'?'ok':'warn'}">${g.status}</span> | Sharpness: ${g.sharpness} | Motion: ${g.motion_px}px | Drop-off 3D: ${s.has_dropoff?'<span class="err">CÓ</span>':'Không'}`;
+
+    document.getElementById("spam-stats").innerHTML =
+      `Baseline (chưa lọc): <b>${s.baseline_alerts}</b> vs ECP Kalman+VoI: <b class="ok">${s.ecp_alerts}</b>`;
+
+    document.getElementById("tracks-body").innerHTML = (s.tracks || []).map(t =>
+      `<tr><td>${t.category}</td><td>${t.clock}h</td><td>${t.z_m.toFixed(2)}±${t.sigma_z.toFixed(2)}</td><td>${t.dz_mps.toFixed(2)}</td><td><b>${Math.round(t.p_coll*100)}%</b></td></tr>`
+    ).join("") || "<tr><td colspan='5' style='color:var(--muted)'>Không có track gần</td></tr>";
+
+    const snd = s.sound || {};
+    document.getElementById("sound-info").innerHTML =
+      (snd.alert ? `<b class="warn">🔊 ${snd.alert.label_vi} (${snd.alert.score})</b><br>` : "") +
+      `Top Mic: ${(snd.top || []).map(x => `${x[0]} (${x[1]})`).join(", ") || (snd.mic_error || "đang nghe...")}`;
+
+    document.getElementById("sign-info").textContent = s.sign
+      ? `Ký hiệu 62-D: ${s.sign.phrase_vi} (${Math.round(s.sign.conf*100)}%)`
+      : "Ký hiệu 62-D: chờ cử chỉ tay...";
+
+    document.getElementById("enrolled-info").textContent =
+      `Người quen: ${(s.enrolled_faces||[]).join(", ")||"trống"} | Âm thanh riêng: ${(snd.personal_enrolled||[]).join(", ")||"trống"}`;
+
+    const lat = s.latencies_ms || {};
+    document.getElementById("latency-body").innerHTML = [
+      ["YOLO11n (80 lớp)", "Offline (CPU/MPS)", `${lat.yolo_ms || 0} ms`],
+      ["Depth-Anything-V2 + 3D", "Offline (MPS fp16)", `${lat.depth_3d_ms || 0} ms`],
+      ["YAMNet Mic (521 lớp)", "Offline (LiteRT)", `${lat.yamnet_mic_ms || 0} ms`],
+      ["OCR Tiếng Việt (vi-VT)", "Offline (Apple ANE)", `${lat.ane_ocr_ms || 0} ms`],
+      ["Hỏi đáp cảnh (VLM/LLM)", "Server / Local LLM", `${lat.cloud_vlm_ms || 0} ms`],
+    ].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td><b>${r[2]}</b></td></tr>`).join("");
+
+    document.getElementById("hdr-schedule").textContent =
+      `${s.profile.toUpperCase()} · ${s.mobility.toUpperCase()} · Safest ${safest}h`;
+  };
+  ws.onclose = () => setTimeout(connectWS, 1200);
+}
+connectWS();
+</script>
+</body>
+</html>
