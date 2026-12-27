@@ -12,10 +12,10 @@ concurrently at 30 FPS when unneeded, preserving smartphone battery and thermals
 import math
 from typing import Dict, Mapping, Tuple
 
+from ecp.arbitration.intent import INTERACTIVE_VOICE_INTENTS, normalize_intent
 from ecp.profiles import ImpairmentProfile, MobilityState
 
 PERCEPTION_TASKS = ("idle", "obstacle", "ocr_text", "familiar_face", "sign_language", "env_sound")
-INTERACTIVE_VOICE_INTENTS = frozenset({"read_text", "describe_scene", "who_is_ahead", "sign_translate"})
 
 
 def context_priors(
@@ -116,8 +116,11 @@ def recommended_sensor_schedule(
     """
     3-Tier battery-saving sensor scheduler (Dev 2 -> Dev 1 camera budget):
     Returns (tier_name, target_camera_fps).
+
+    `explicit_voice_intent` may be an intent key ("read_text") or a raw English or
+    Vietnamese utterance ("đọc chữ", "doc chu", "who is ahead"); see `normalize_intent`.
     """
-    if (explicit_voice_intent or "").strip().lower() in INTERACTIVE_VOICE_INTENTS:
+    if normalize_intent(explicit_voice_intent or "") is not None:
         return ("tier2_interactive", 24)
 
     has_vision_loss = profile in (

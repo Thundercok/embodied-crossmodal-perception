@@ -84,7 +84,7 @@ class TestVoiceIntentScheduler(unittest.TestCase):
             )
 
     def test_empty_and_unknown_intent_fall_through_to_context(self) -> None:
-        for intent in ("", "dance", "read text"):
+        for intent in ("", "dance", "readtext", "đường dốc"):
             self.assertEqual(
                 recommended_sensor_schedule(P.BLIND, M.WALKING, intent), ("tier2_navigation", 15)
             )
@@ -112,11 +112,11 @@ class TestVoiceIntentScheduler(unittest.TestCase):
                 recommended_sensor_schedule(P.DEAF, M.STATIONARY, intent), ("tier2_interactive", 24)
             )
 
-    def test_vietnamese_utterance_is_not_an_intent_and_is_deterministic(self) -> None:
-        """ECP-11: no vi-VN utterance -> intent mapping exists; raw Vietnamese falls through."""
-        for utterance in ("đọc chữ", "Trước mặt tôi có gì?", "đọc biển hiệu", "\u0111o\u0323c chu\u0303"):
+    def test_vietnamese_utterance_selects_interactive_tier_deterministically(self) -> None:
+        """ECP-11: vi-VN utterances (NFC, NFD, no diacritics) now reach the interactive tier."""
+        for utterance in ("đọc chữ", "Trước mặt tôi có gì?", "đọc biển hiệu", "\u0111o\u0323c chu\u0303", "doc chu"):
             first = recommended_sensor_schedule(P.DEAF, M.STATIONARY, utterance)
-            self.assertEqual(first, ("tier0_audio_imu_only", 0))
+            self.assertEqual(first, ("tier2_interactive", 24), utterance)
             self.assertEqual(first, recommended_sensor_schedule(P.DEAF, M.STATIONARY, utterance))
 
     def test_stateless_scheduler_signature_is_unchanged(self) -> None:
