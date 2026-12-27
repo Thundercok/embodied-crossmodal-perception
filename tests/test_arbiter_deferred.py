@@ -11,10 +11,16 @@ from ecp.profiles import AlertPriority, DirectionZone, ImpairmentProfile, Percep
 DEAF = ImpairmentProfile.DEAF
 
 
-def _ev(category: str, t: float, priority: AlertPriority, conf: float = 0.9) -> PerceptionEvent:
+def _ev(
+    category: str,
+    t: float,
+    priority: AlertPriority,
+    conf: float = 0.9,
+    direction: DirectionZone = DirectionZone.CENTER,
+) -> PerceptionEvent:
     return PerceptionEvent(
         category=category,
-        direction=DirectionZone.CENTER,
+        direction=direction,
         confidence=conf,
         timestamp=t,
         priority=priority,
@@ -93,6 +99,41 @@ class TestDeferredAlerts(unittest.TestCase):
         arb.evaluate(_ev("doorbell", 2.5, AlertPriority.ENV_SOUND_ALERT), DEAF)
         arb.reset()
         self.assertEqual(arb.deferred, [])
+
+
+
+class TestDeferredEviction(unittest.TestCase):
+    def test_flood_of_lower_priority_does_not_evict_hazard(self) -> None:
+        arb = AlertArbiter(deferred_capacity=4)
+        arb.evaluate(_ev("sos", 0.0, AlertPriority.SOS_EMERGENCY), DEAF, 5.0)
+        arb.evaluate(_ev("pole", 0.1, AlertPriority.COLLISION_HAZARD), DEAF)
+        for i in range(20):
+            arb.evaluate(_ev(f"sound{i}", 0.2 + i * 0.01, AlertPriority.ENV_SOUND_ALERT), DEAF)
+        cats = [e.category for e in arb.deferred]
+        self.assertEqual(len(cats), 4)
+        self.assertIn("pole", cats)
+        replay = arb.next_deferred(5.0, DEAF)
+        assert replay is not None
+        self.assertEqual(replay.event.category, "pole")
+
+    def test_repeats_of_one_alert_take_one_slot(self) -> None:
+        arb = AlertArbiter(deferred_capacity=3)
+        arb.evaluate(_ev("pole", 0.0, AlertPriority.COLLISION_HAZARD), DEAF, 5.0)
+        arb.evaluate(_ev("doorbell", 0.1, AlertPriority.ENV_SOUND_ALERT), DEAF)
+        arb.evaluate(_ev("siren", 0.2, AlertPriority.ENV_SOUND_ALERT), DEAF)
+        for i in range(30):  # detector re-fires the horn every frame
+            arb.evaluate(_ev("horn", 0.3 + i / 30.0, AlertPriority.ENV_SOUND_ALERT), DEAF)
+        cats = [e.category for e in arb.deferred]
+        self.assertEqual(sorted(cats), ["doorbell", "horn", "siren"])
+        horn = [e for e in arb.deferred if e.category == "horn"][0]
+        self.assertAlmostEqual(horn.timestamp, 0.3 + 29 / 30.0)
+
+    def test_same_category_other_direction_is_separate(self) -> None:
+        arb = AlertArbiter()
+        arb.evaluate(_ev("pole", 0.0, AlertPriority.SOS_EMERGENCY), DEAF, 5.0)
+        arb.evaluate(_ev("car", 0.1, AlertPriority.COLLISION_HAZARD, direction=DirectionZone.LEFT), DEAF)
+        arb.evaluate(_ev("car", 0.2, AlertPriority.COLLISION_HAZARD, direction=DirectionZone.RIGHT), DEAF)
+        self.assertEqual(len(arb.deferred), 2)
 
 
 if __name__ == "__main__":

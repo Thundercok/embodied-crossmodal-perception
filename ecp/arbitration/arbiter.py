@@ -62,7 +62,10 @@ class AlertArbiter:
         # Alerts (ENV_SOUND_ALERT and above) that arrived while a higher-priority alert
         # was playing. They are queued, not dropped, and re-offered by `next_deferred`
         # (e.g. a doorbell for a DEAF user during a collision warning).
-        self._deferred: Deque[PerceptionEvent] = deque(maxlen=max(1, deferred_capacity))
+        # Bounded by `_defer`, which evicts the lowest-priority (then oldest) entry, so a
+        # flood of sound alerts cannot push out a queued collision hazard.
+        self._deferred_capacity = max(1, deferred_capacity)
+        self._deferred: Deque[PerceptionEvent] = deque()
 
     @property
     def sequence_id(self) -> int:
@@ -110,7 +113,7 @@ class AlertArbiter:
         # Block lower-priority chatter while a higher-priority alert is still being delivered
         if now < self._active_until and event.priority < self._active_priority:
             if event.priority >= AlertPriority.ENV_SOUND_ALERT:
-                self._deferred.append(event)
+                self._defer(event)
             return None
 
         key = (event.category, event.direction)
@@ -190,6 +193,27 @@ class AlertArbiter:
             if dispatched is not None:
                 return dispatched
         return None
+
+    def _defer(self, event: PerceptionEvent) -> None:
+        """
+        Queues a blocked alert. A detector re-firing the same (category, direction) every
+        frame keeps one entry (the newest, at the highest priority seen). When the queue
+        is full the lowest-priority, then oldest, entry is evicted; the new event itself is
+        dropped instead if it ranks lowest.
+        """
+        key = (event.category, event.direction)
+        for i, queued in enumerate(self._deferred):
+            if (queued.category, queued.direction) == key:
+                del self._deferred[i]
+                if queued.priority > event.priority:
+                    event = replace(event, priority=queued.priority)
+                break
+        if len(self._deferred) >= self._deferred_capacity:
+            victim = min(self._deferred, key=lambda e: (int(e.priority), e.timestamp))
+            if (int(event.priority), event.timestamp) < (int(victim.priority), victim.timestamp):
+                return
+            self._deferred.remove(victim)
+        self._deferred.append(event)
 
     def _prune(self, now: float, max_keys: int = 256) -> None:
         """Bounds memory when categories are open-ended (e.g. per-person face labels)."""
