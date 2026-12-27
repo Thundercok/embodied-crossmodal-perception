@@ -83,16 +83,21 @@ def evaluate_event_stream(
 
     for trig in preds:
         matched_idx: Optional[int] = None
+        in_any_window = False
         for idx, win in enumerate(ground_truth):
             if win.category != trig.category:
                 continue
             if win.start_s <= trig.timestamp_s <= (win.end_s + grace_after_end_s):
-                matched_idx = idx
-                break
+                in_any_window = True
+                # Prefer a still-unmatched window so overlapping same-category events
+                # are not reported as missed when a trigger covers them.
+                if not matched_windows[idx]:
+                    matched_idx = idx
+                    break
 
-        if matched_idx is None:
+        if not in_any_window:
             false_alarms += 1
-        elif not matched_windows[matched_idx]:
+        elif matched_idx is not None:
             matched_windows[matched_idx] = True
             lat_ms = max(0.0, (trig.timestamp_s - ground_truth[matched_idx].start_s) * 1000.0)
             latencies_ms.append(lat_ms)
@@ -104,9 +109,29 @@ def evaluate_event_stream(
     recall = (detected / total) if total > 0 else 0.0
     miss_rate = (missed / total) if total > 0 else 0.0
 
-    active_gt_s = sum(max(0.0, w.end_s - w.start_s) for w in ground_truth)
-    idle_minutes = max(1e-3, (session_duration_s - active_gt_s) / 60.0)
-    fa_per_min = false_alarms / idle_minutes
+    # Union of GT windows clipped to the session, so overlapping windows are not
+    # subtracted twice (which drove idle time to the 1e-3 floor and FA/min to x1000).
+    intervals = sorted(
+        (max(0.0, w.start_s), min(session_duration_s, w.end_s))
+        for w in ground_truth
+        if w.end_s > w.start_s
+    )
+    active_gt_s = 0.0
+    cur_s, cur_e = None, None
+    for s_, e_ in intervals:
+        if e_ <= s_:
+            continue
+        if cur_e is None or s_ > cur_e:
+            if cur_e is not None:
+                active_gt_s += cur_e - cur_s
+            cur_s, cur_e = s_, e_
+        else:
+            cur_e = max(cur_e, e_)
+    if cur_e is not None:
+        active_gt_s += cur_e - cur_s
+    idle_s = session_duration_s - active_gt_s
+    # No idle time -> the rate is undefined, not "false_alarms / 0.001 min".
+    fa_per_min = false_alarms / (idle_s / 60.0) if idle_s > 0 else float("nan")
 
     latencies_ms.sort()
     return EvaluationReport(
