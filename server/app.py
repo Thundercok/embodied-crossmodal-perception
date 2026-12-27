@@ -68,7 +68,7 @@ def scene_request_error(req: SceneQueryRequest) -> Optional[Tuple[int, str]]:
 def create_fastapi_app():
     """Lazy FastAPI factory so core unit tests run without requiring web server dependencies."""
     from fastapi import FastAPI, HTTPException
-    from pydantic import BaseModel, Field
+    from pydantic import BaseModel, Field, StrictBool
 
     app = FastAPI(title="Embodied Cross-Modal Perception — Scene API", version="0.1.0")
 
@@ -76,7 +76,8 @@ def create_fastapi_app():
         question_vi: str = Field(..., examples=["Trước mặt tôi có gì?"])
         profile: ImpairmentProfile = ImpairmentProfile.BLIND
         mobility: MobilityState = MobilityState.STATIONARY
-        user_consented_frame_upload: bool = False
+        # Explicit opt-in: only a JSON true counts (no "yes"/"1"/1 coercion).
+        user_consented_frame_upload: StrictBool = False
         detected_objects: List[str] = Field(default_factory=list)
         ocr_snippets: List[str] = Field(default_factory=list)
 

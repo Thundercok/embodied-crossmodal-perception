@@ -42,6 +42,13 @@ class TestSceneEndpoints(unittest.TestCase):
         self.assertEqual(self._post(question_vi="Có gì?", user_consented_frame_upload=True, profile="sighted").status_code, 422)
         self.assertEqual(self._post(question_vi="Có gì?", user_consented_frame_upload=True, mobility="running").status_code, 422)
 
+    def test_consent_must_be_a_json_boolean(self) -> None:
+        """Consent is an explicit opt-in: "yes", "1", 1 or "on" are not consent."""
+        for value in ("yes", "true", "1", 1, "on"):
+            r = self._post(question_vi="Có gì?", user_consented_frame_upload=value)
+            self.assertEqual(r.status_code, 422, value)
+        self.assertEqual(self._post(question_vi="Có gì?", user_consented_frame_upload=None).status_code, 422)
+
     def test_consent_false_is_403_even_with_anchors(self) -> None:
         r = self._post(question_vi="Có gì?", user_consented_frame_upload=False, ocr_snippets=["Phở 24"])
         self.assertEqual(r.status_code, 403)
