@@ -60,7 +60,12 @@ def check_camera_occlusion(
     Args:
         luma_mean: Mean grayscale intensity in [0, 255].
         luma_std: Spatial standard deviation of grayscale intensity in [0, 255].
+    Raises:
+        ValueError: a non-finite reading (e.g. the NaN mean of an empty frame), which
+            would otherwise compare False everywhere and report the lens as clear.
     """
+    if not (math.isfinite(luma_mean) and math.isfinite(luma_std)):
+        raise ValueError(f"Non-finite luma statistics: mean={luma_mean!r}, std={luma_std!r}")
     if luma_mean <= max_dark_mean and luma_std <= min_texture_std * 1.5:
         return True
     if luma_std <= min_texture_std and luma_mean < 90.0:

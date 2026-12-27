@@ -94,6 +94,10 @@ class Point2DFilter:
         self._fy = OneEuroFilter(min_cutoff=min_cutoff, beta=beta)
 
     def filter(self, x: float, y: float, timestamp: float) -> Tuple[float, float]:
+        # Validate the whole sample first: if y were rejected after x was filtered, the
+        # two axes would drift apart in time and state.
+        if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(timestamp)):
+            raise ValueError(f"Non-finite sample: x={x!r}, y={y!r}, timestamp={timestamp!r}")
         return self._fx.filter(x, timestamp), self._fy.filter(y, timestamp)
 
     def reset(self) -> None:

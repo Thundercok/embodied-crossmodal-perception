@@ -57,6 +57,11 @@ class PrivacySafeRingBuffer:
     def __init__(self, window_seconds: float = 4.0, max_frames: Optional[int] = 4096) -> None:
         # max_frames is a memory safety cap only; the 4 s horizon is enforced by timestamp.
         # (The previous default of 240 silently shrank the window to 2.4 s at 100 Hz IMU.)
+        if not (math.isfinite(window_seconds) and window_seconds > 0.0):
+            # NaN made every age-out comparison False, so the buffer grew to max_frames.
+            raise ValueError(f"window_seconds must be finite and > 0, got {window_seconds!r}")
+        if max_frames is not None and max_frames < 1:
+            raise ValueError(f"max_frames must be >= 1 or None, got {max_frames!r}")
         self.window_seconds = window_seconds
         self._buffer: Deque[Dict[str, Any]] = deque(maxlen=max_frames)
 

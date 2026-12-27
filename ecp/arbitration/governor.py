@@ -84,7 +84,7 @@ class SensorGovernor:
         return self._battery_low or self._thermal_hot
 
     def _update_battery(self, battery_pct: Optional[float]) -> None:
-        if battery_pct is None:
+        if battery_pct is None or isinstance(battery_pct, bool):
             return
         try:
             b = float(battery_pct)
