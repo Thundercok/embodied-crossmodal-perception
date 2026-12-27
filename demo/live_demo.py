@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """
-ECP Live Demo — Real YOLO11n + Monocular TTC + Bayesian Profile Routing + 0-Pixel Telemetry.
+ECP Multimodal Live Demo — YOLO11n (80 classes) + TTC + MediaPipe 21-Joint Hands + Face Gate.
 
-Runs on macOS webcam or recorded video (`--video`) and showcases the exact `ecp/` reference
-core live:
-- Lens occlusion detection on Luma channel (`check_camera_occlusion`)
-- Real YOLO11n obstacle detection -> optical-divergence Time-to-Collision (`ObstacleTTCEstimator`)
-- Preemptive priority routing & anti-repeat cooldowns (`AlertArbiter`)
-- Live counter: Naive Baseline alerts vs. ECP TTC-gated alerts
-- All 6 sensory impairment profiles (keys 1-6) with macOS `Linh` Vietnamese TTS (`say`)
-- 0-pixel 4-second flight-recorder dump (`PrivacySafeRingBuffer`, key `d`)
+Showcases the complete `ecp/` reference core live on a Mac webcam or recorded video:
+- All 80 COCO classes via YOLO11n with distance + optical-divergence Time-to-Collision (TTC)
+- Real MediaPipe HandLandmarker (21 joints) -> 56-D canonical invariant posture features
+- Real MediaPipe FaceLandmarker bbox -> upper-head intentionality gate (head-scratch suppression)
+- Lens occlusion guard on Luma channel (`check_camera_occlusion`)
+- Preemptive priority alert routing & anti-repeat cooldowns (`AlertArbiter`)
+- Live scene narration in Vietnamese (`Linh`) synthesized from objects currently in view (`o` key)
+- All 6 sensory impairment profiles (`1`-`6`, `6` = `BLIND_DEAF` haptic-only)
+- 0-pixel 4-second flight-recorder dump (`PrivacySafeRingBuffer`, `d` key)
 
 Usage:
     .venv/bin/python demo/live_demo.py
@@ -21,13 +22,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -46,6 +48,7 @@ from ecp.profiles import (
     OutputModality,
     PerceptionEvent,
 )
+from ecp.sign import extract_canonical_56d, is_hand_near_face
 from ecp.telemetry import PrivacySafeRingBuffer
 from ecp.vision import ObstacleTTCEstimator, check_camera_occlusion
 
@@ -67,23 +70,46 @@ PROFILE_LABELS_EN = {
     ImpairmentProfile.BLIND_DEAF: "6: BLIND_DEAF (Haptic ONLY)",
 }
 
-# COCO classes relevant to pedestrian obstacle navigation
-OBSTACLE_CLASSES = {
-    "person": "person",
-    "bicycle": "bicycle",
-    "car": "car",
-    "motorcycle": "motorcycle",
-    "bus": "car",
-    "truck": "car",
-    "chair": "chair",
-    "couch": "chair",
-    "potted plant": "obstacle",
-    "dining table": "obstacle",
-    "backpack": "obstacle",
-    "suitcase": "obstacle",
-    "bench": "obstacle",
-    "dog": "obstacle",
+# Vietnamese translations for common desk & urban COCO classes (fallback = raw English class)
+VI_LABELS: Dict[str, str] = {
+    "person": "người",
+    "bicycle": "xe đạp",
+    "car": "ô tô",
+    "motorcycle": "xe máy",
+    "bus": "xe buýt",
+    "truck": "xe tải",
+    "dog": "chó",
+    "cat": "mèo",
+    "backpack": "ba lô",
+    "umbrella": "ô dù",
+    "handbag": "túi xách",
+    "suitcase": "va li",
+    "bottle": "chai nước",
+    "cup": "ly nước",
+    "chair": "ghế",
+    "couch": "ghế sofa",
+    "potted plant": "chậu cây",
+    "dining table": "bàn",
+    "tv": "màn hình",
+    "laptop": "laptop",
+    "mouse": "chuột máy tính",
+    "remote": "điều khiển",
+    "keyboard": "bàn phím",
+    "cell phone": "điện thoại",
+    "book": "sách",
+    "clock": "đồng hồ",
+    "scissors": "kéo",
+    "toothbrush": "bàn chải",
 }
+
+HAND_CONNECTIONS = (
+    (0, 1), (1, 2), (2, 3), (3, 4),
+    (0, 5), (5, 6), (6, 7), (7, 8),
+    (0, 9), (9, 10), (10, 11), (11, 12),
+    (0, 13), (13, 14), (14, 15), (15, 16),
+    (0, 17), (17, 18), (18, 19), (19, 20),
+    (5, 9), (9, 13), (13, 17),
+)
 
 HAPTIC_GLYPHS = {
     AlertPriority.SOS_EMERGENCY: "■■■ ■■■ ■■■  [SOS]",
@@ -93,9 +119,45 @@ HAPTIC_GLYPHS = {
     AlertPriority.CONVERSATION: "·  [CHAT]",
 }
 
+SIGN_TO_VI = {
+    "OPEN_PALM": ("Xin chào / Dừng lại", "Xin chào"),
+    "TWO_FINGERS": ("Cần hỗ trợ", "Tôi cần hỗ trợ"),
+    "PINCH": ("Đồng ý / Xác nhận", "Tôi đồng ý"),
+    "FIST": ("Không / Từ chối", "Không"),
+}
+
+
+def classify_posture_from_56d(features: Sequence[float]) -> str:
+    """
+    Lightweight rule baseline over the 56-D canonical invariant feature vector
+    (`ecp.sign.extract_canonical_56d`).
+    Indices:
+      43 = thumb_index_dist
+      46..50 = tip_wrist distances (thumb, index, middle, ring, pinky)
+      51..55 = finger curl cosines (1.0 = straight, < 0.3 = curled)
+    """
+    if len(features) != 56:
+        return "NEUTRAL"
+    thumb_index_dist = features[43]
+    idx_ext = features[47] > 1.35 and features[52] > 0.55
+    mid_ext = features[48] > 1.40 and features[53] > 0.55
+    ring_ext = features[49] > 1.25 and features[54] > 0.45
+    pinky_ext = features[50] > 1.05 and features[55] > 0.45
+
+    if thumb_index_dist < 0.38 and mid_ext:
+        return "PINCH"
+    ext_count = sum((idx_ext, mid_ext, ring_ext, pinky_ext))
+    if ext_count == 4:
+        return "OPEN_PALM"
+    if idx_ext and mid_ext and not ring_ext and not pinky_ext:
+        return "TWO_FINGERS"
+    if ext_count == 0 and features[47] < 1.15 and features[48] < 1.15:
+        return "FIST"
+    return "NEUTRAL"
+
 
 class AsyncVietnameseSpeaker:
-    """Non-blocking macOS `say -v Linh` wrapper with preemption support."""
+    """Non-blocking macOS `say -v Linh` wrapper with immediate preemption support."""
 
     def __init__(self, enabled: bool = True, voice: str = "Linh") -> None:
         self.enabled = enabled and sys.platform == "darwin"
@@ -132,16 +194,7 @@ class AsyncVietnameseSpeaker:
                     pass
 
 
-def _vi_direction(direction: DirectionZone) -> str:
-    return {
-        DirectionZone.LEFT: "ben trai",
-        DirectionZone.CENTER: "phia truoc",
-        DirectionZone.RIGHT: "ben phai",
-        DirectionZone.AMBIENT: "xung quanh",
-    }[direction]
-
-
-def _vi_speak_direction(direction: DirectionZone) -> str:
+def _vi_dir(direction: DirectionZone) -> str:
     return {
         DirectionZone.LEFT: "bên trái",
         DirectionZone.CENTER: "phía trước",
@@ -150,22 +203,16 @@ def _vi_speak_direction(direction: DirectionZone) -> str:
     }[direction]
 
 
-def _vi_category(category: str) -> str:
+def _ascii_dir(direction: DirectionZone) -> str:
     return {
-        "person": "người",
-        "bicycle": "xe đạp",
-        "motorcycle": "xe máy",
-        "car": "ô tô",
-        "chair": "ghế",
-        "obstacle": "vật cản",
-        "camera_occluded": "camera bị che",
-        "horn": "còi xe",
-        "sos": "khẩn cấp SOS",
-    }.get(category, category)
+        DirectionZone.LEFT: "left",
+        DirectionZone.CENTER: "center",
+        DirectionZone.RIGHT: "right",
+        DirectionZone.AMBIENT: "ambient",
+    }[direction]
 
 
 def _format_caption(category: str, direction: DirectionZone, dist_m: Optional[float], ttc_s: Optional[float]) -> Tuple[str, str]:
-    """Returns (ascii_overlay_caption, vietnamese_tts_text)."""
     if category == "camera_occluded":
         return ("CAMERA OCCLUDED - uncover chest lens", "Camera đang bị che. Vui lòng kiểm tra dây đeo ngực.")
     if category == "sos":
@@ -173,33 +220,36 @@ def _format_caption(category: str, direction: DirectionZone, dist_m: Optional[fl
     if category == "horn":
         return ("ENV SOUND: VEHICLE HORN DETECTED", "Cảnh báo: nghe thấy tiếng còi xe.")
 
-    d_ascii = _vi_direction(direction)
-    d_vi = _vi_speak_direction(direction)
-    label_vi = _vi_category(category)
+    vi_name = VI_LABELS.get(category, category)
     dist_txt = f"{dist_m:.1f}m" if dist_m is not None else ""
     ttc_txt = f" TTC {ttc_s:.1f}s" if ttc_s is not None else ""
-    overlay = f"HAZARD: {category.upper()} {d_ascii} {dist_txt}{ttc_txt}".strip()
+    overlay = f"{category.upper()} {_ascii_dir(direction)} {dist_txt}{ttc_txt}".strip()
     if ttc_s is not None and ttc_s <= 2.5:
-        speech = f"Chú ý {label_vi} {d_vi}, sắp tới gần"
+        speech = f"Chú ý {vi_name} {_vi_dir(direction)}, sắp tới gần"
     elif dist_m is not None:
-        speech = f"{label_vi} {d_vi}, khoảng {dist_m:.1f} mét"
+        speech = f"{vi_name} {_vi_dir(direction)}, khoảng {dist_m:.1f} mét"
     else:
-        speech = f"{label_vi} {d_vi}"
+        speech = f"{vi_name} {_vi_dir(direction)}"
     return (overlay, speech)
 
 
 class DemoEngine:
-    """Reusable pipeline combining YOLO detection, TTC tracking, occlusion check, and AlertArbiter."""
+    """Multimodal pipeline: YOLO11n (80 classes) + TTC + MediaPipe Hands/Face + AlertArbiter."""
 
-    def __init__(self, weights_path: Path, imgsz: int = 416, conf: float = 0.40) -> None:
+    def __init__(self, weights_dir: Path, imgsz: int = 416, conf: float = 0.30) -> None:
         from ultralytics import YOLO
 
-        weights_path.parent.mkdir(parents=True, exist_ok=True)
-        self.model = YOLO(str(weights_path))
+        self.weights_dir = weights_dir
+        self.model = YOLO(str(weights_dir / "yolo11n.pt"))
         self.imgsz = imgsz
         self.conf = conf
 
-        self.arbiter = AlertArbiter(hazard_cooldown_s=2.2, info_cooldown_s=4.0, min_confidence=0.40)
+        # Optional MediaPipe Tasks API (hand 21-joint + face gate)
+        self.hand_landmarker = None
+        self.face_landmarker = None
+        self._init_mediapipe()
+
+        self.arbiter = AlertArbiter(hazard_cooldown_s=2.2, info_cooldown_s=3.2, min_confidence=0.30)
         self.ring_buffer = PrivacySafeRingBuffer(window_seconds=4.0, max_frames=240)
         self.trackers: Dict[Tuple[str, DirectionZone], ObstacleTTCEstimator] = {}
 
@@ -208,24 +258,67 @@ class DemoEngine:
         self.baseline_alerts: int = 0
         self.ecp_alerts: int = 0
         self.preemptions: int = 0
-        self.last_caption: str = "Ready — press 1-6 profile, o OCR, h horn, d dump JSONL"
+        self.near_face_suppressions: int = 0
+        self.last_detections: List[dict] = []
+        self.last_sign: str = "NONE"
+        self.last_caption: str = "Ready — show hand signs, objects, or press [o] Scene, [1-6] Profile"
         self.last_haptic: str = ""
         self.last_modality: str = "tts_audio"
         self.last_alert_time: float = -10.0
+
+    def _init_mediapipe(self) -> None:
+        try:
+            import mediapipe as mp
+            from mediapipe.tasks.python import BaseOptions, vision
+
+            hand_model = self.weights_dir / "hand_landmarker.task"
+            face_model = self.weights_dir / "face_landmarker.task"
+
+            if hand_model.is_file():
+                self.hand_landmarker = vision.HandLandmarker.create_from_options(
+                    vision.HandLandmarkerOptions(
+                        base_options=BaseOptions(model_asset_path=str(hand_model)),
+                        num_hands=2,
+                        min_hand_detection_confidence=0.45,
+                        min_tracking_confidence=0.45,
+                    )
+                )
+            if face_model.is_file():
+                self.face_landmarker = vision.FaceLandmarker.create_from_options(
+                    vision.FaceLandmarkerOptions(
+                        base_options=BaseOptions(model_asset_path=str(face_model)),
+                        num_faces=1,
+                        min_face_detection_confidence=0.45,
+                    )
+                )
+            self._mp_image_cls = mp.Image
+            self._mp_srgb = mp.ImageFormat.SRGB
+        except Exception as exc:
+            print(f"WARNING: MediaPipe init skipped ({exc})", file=sys.stderr)
+            self.hand_landmarker = None
+            self.face_landmarker = None
+
+    def close(self) -> None:
+        if self.hand_landmarker is not None:
+            self.hand_landmarker.close()
+        if self.face_landmarker is not None:
+            self.face_landmarker.close()
 
     def process_frame(
         self,
         frame_bgr: np.ndarray,
         timestamp: float,
         speaker: Optional[AsyncVietnameseSpeaker] = None,
-    ) -> Tuple[List[dict], bool]:
-        """Runs occlusion check + YOLO11n + TTC + AlertArbiter on one frame."""
+    ) -> Tuple[List[dict], List[dict], Optional[Tuple[float, float, float, float]], bool]:
+        """Runs occlusion guard + YOLO11n (all 80 classes) + MediaPipe Face/Hand + AlertArbiter."""
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
         luma_mean = float(gray.mean())
         luma_std = float(gray.std())
         occluded = check_camera_occlusion(luma_mean=luma_mean, luma_std=luma_std)
 
         detections: List[dict] = []
+        hands_out: List[dict] = []
+        face_bbox: Optional[Tuple[float, float, float, float]] = None
         h, w = frame_bgr.shape[:2]
 
         if occluded:
@@ -239,6 +332,7 @@ class DemoEngine:
             self.baseline_alerts += 1
             self._dispatch(ev, timestamp, speaker)
         else:
+            # 1. YOLO11n — ALL 80 COCO classes (person, phone, bottle, cup, book, laptop, etc.)
             results = self.model.predict(
                 frame_bgr, imgsz=self.imgsz, conf=self.conf, verbose=False
             )
@@ -247,10 +341,7 @@ class DemoEngine:
                 names = self.model.names
                 for i in range(len(boxes)):
                     cls_id = int(boxes.cls[i].item())
-                    raw_name = str(names.get(cls_id, "obstacle"))
-                    if raw_name not in OBSTACLE_CLASSES:
-                        continue
-                    cat = OBSTACLE_CLASSES[raw_name]
+                    cat = str(names.get(cls_id, "obstacle"))
                     conf = float(boxes.conf[i].item())
                     x1, y1, x2, y2 = [float(v) for v in boxes.xyxyn[i].tolist()]
                     cx = 0.5 * (x1 + x2)
@@ -262,27 +353,25 @@ class DemoEngine:
                     key = (cat, zone)
                     tracker = self.trackers.get(key)
                     if tracker is None:
-                        tracker = ObstacleTTCEstimator(ttc_warn_threshold_s=2.5, hard_proximity_m=1.10)
+                        tracker = ObstacleTTCEstimator(ttc_warn_threshold_s=2.5, hard_proximity_m=1.05)
                         self.trackers[key] = tracker
                     kin = tracker.update((x1, y1, x2, y2), timestamp=timestamp, category=cat)
 
-                    # Naive baseline: fire on any box wider than 18% of frame width
-                    if (x2 - x1) >= 0.18:
+                    if (x2 - x1) >= 0.16:
                         self.baseline_alerts += 1
 
                     det = {
                         "category": cat,
-                        "raw_name": raw_name,
                         "confidence": round(conf, 3),
                         "bbox_px": (int(x1 * w), int(y1 * h), int(x2 * w), int(y2 * h)),
                         "distance_m": kin.distance_m,
                         "ttc_s": kin.ttc_s,
-                        "direction": kin.direction.value,
+                        "direction": kin.direction,
                         "imminent": kin.is_imminent,
                     }
                     detections.append(det)
 
-                    if kin.is_imminent:
+                    if kin.is_imminent and (cat in ("person", "bicycle", "motorcycle", "car", "bus", "truck", "dog")):
                         ev = PerceptionEvent(
                             category=cat,
                             direction=kin.direction,
@@ -294,7 +383,64 @@ class DemoEngine:
                         )
                         self._dispatch(ev, timestamp, speaker)
 
-        # 0-pixel privacy-safe telemetry entry (never contains image bytes)
+            # 2. MediaPipe Face + 21-Joint Hands + 56-D Canonical Posture + Near-Face Gate
+            if self.hand_landmarker is not None or self.face_landmarker is not None:
+                rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+                mp_img = self._mp_image_cls(image_format=self._mp_srgb, data=rgb)
+
+                if self.face_landmarker is not None:
+                    f_res = self.face_landmarker.detect(mp_img)
+                    if f_res.face_landmarks:
+                        flms = f_res.face_landmarks[0]
+                        xs = [lm.x for lm in flms]
+                        ys = [lm.y for lm in flms]
+                        face_bbox = (max(0.0, min(xs)), max(0.0, min(ys)), min(1.0, max(xs)), min(1.0, max(ys)))
+
+                if self.hand_landmarker is not None:
+                    h_res = self.hand_landmarker.detect(mp_img)
+                    for hlms in h_res.hand_landmarks:
+                        pts_norm = [(lm.x, lm.y) for lm in hlms]
+                        near_face = is_hand_near_face(pts_norm, face_bbox, head_top_margin_ratio=0.25)
+                        feats56, _ = extract_canonical_56d(pts_norm)
+                        posture = classify_posture_from_56d(feats56)
+
+                        if near_face:
+                            self.near_face_suppressions += 1
+                            status = "SUPPRESSED (NEAR FACE)"
+                        else:
+                            status = posture
+                            if posture in SIGN_TO_VI:
+                                self.last_sign = posture
+                                overlay_vi, speak_vi = SIGN_TO_VI[posture]
+                                ev = PerceptionEvent(
+                                    category=f"sign_{posture.lower()}",
+                                    direction=DirectionZone.CENTER,
+                                    confidence=0.90,
+                                    timestamp=timestamp,
+                                    priority=AlertPriority.CONVERSATION,
+                                    text_payload=overlay_vi,
+                                )
+                                self._dispatch(
+                                    ev,
+                                    timestamp,
+                                    speaker=speaker,
+                                    override_caption=f"SIGN [{posture}] -> {speak_vi}",
+                                    override_speech=speak_vi,
+                                    utterance_duration_s=1.8,
+                                )
+
+                        hands_out.append(
+                            {
+                                "pts_px": [(int(x * w), int(y * h)) for x, y in pts_norm],
+                                "posture": posture,
+                                "near_face": near_face,
+                                "status": status,
+                            }
+                        )
+
+        self.last_detections = detections
+
+        # 0-pixel privacy-safe telemetry entry
         self.ring_buffer.append(
             timestamp,
             {
@@ -305,19 +451,64 @@ class DemoEngine:
                 "detections": [
                     {
                         "category": d["category"],
-                        "direction": d["direction"],
+                        "direction": d["direction"].value,
                         "distance_m": d["distance_m"],
                         "ttc_s": d["ttc_s"],
                         "imminent": d["imminent"],
                     }
                     for d in detections
                 ],
+                "hands": [
+                    {"posture": hd["posture"], "near_face": hd["near_face"]}
+                    for hd in hands_out
+                ],
                 "baseline_alerts": self.baseline_alerts,
                 "ecp_alerts": self.ecp_alerts,
             },
             has_media_consent=False,
         )
-        return detections, occluded
+        return detections, hands_out, face_bbox, occluded
+
+    def describe_live_scene(self, timestamp: float, speaker: Optional[AsyncVietnameseSpeaker] = None) -> bool:
+        """Synthesizes a concise Vietnamese scene summary directly from live YOLO detections."""
+        if not self.last_detections:
+            return self.inject_event(
+                "scene_desc",
+                AlertPriority.SCENE_AND_OCR,
+                timestamp,
+                "SCENE: Clear view, no objects detected",
+                "Trước mặt chưa thấy vật thể rõ ràng.",
+                utterance_duration_s=2.4,
+                speaker=speaker,
+            )
+        # Keep top 3 largest/closest distinct items
+        unique: List[dict] = []
+        seen = set()
+        for d in sorted(self.last_detections, key=lambda x: x["distance_m"]):
+            key = (d["category"], d["direction"])
+            if key in seen:
+                continue
+            seen.add(key)
+            unique.append(d)
+            if len(unique) >= 3:
+                break
+
+        en_parts = [f"{d['category']}({_ascii_dir(d['direction'])},{d['distance_m']:.1f}m)" for d in unique]
+        vi_parts = [
+            f"{VI_LABELS.get(d['category'], d['category'])} {_vi_dir(d['direction'])}"
+            for d in unique
+        ]
+        overlay = "SCENE: " + ", ".join(en_parts)
+        speech = "Trước mặt có " + ", ".join(vi_parts)
+        return self.inject_event(
+            "scene_desc",
+            AlertPriority.SCENE_AND_OCR,
+            timestamp,
+            overlay,
+            speech,
+            utterance_duration_s=3.2,
+            speaker=speaker,
+        )
 
     def inject_event(
         self,
@@ -398,6 +589,8 @@ def draw_hud(
     frame: np.ndarray,
     engine: DemoEngine,
     detections: List[dict],
+    hands: List[dict],
+    face_bbox: Optional[Tuple[float, float, float, float]],
     occluded: bool,
     fps: float,
     now: float,
@@ -405,31 +598,73 @@ def draw_hud(
     canvas = frame.copy()
     h, w = canvas.shape[:2]
 
-    # Bounding boxes + TTC badges
+    # 1. Face intentionality guard box (dotted amber outline)
+    if face_bbox is not None:
+        fx1, fy1, fx2, fy2 = face_bbox
+        fh = fy2 - fy1
+        gy1 = max(0.0, fy1 - 0.25 * fh)
+        cv2.rectangle(
+            canvas,
+            (int(fx1 * w), int(gy1 * h)),
+            (int(fx2 * w), int(fy2 * h)),
+            (0, 190, 255),
+            1,
+        )
+        cv2.putText(
+            canvas,
+            "FACE GUARD (+25% head)",
+            (int(fx1 * w), max(106, int(gy1 * h) - 6)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.44,
+            (0, 190, 255),
+            1,
+        )
+
+    # 2. All-class YOLO bounding boxes + TTC badges
     for d in detections:
         x1, y1, x2, y2 = d["bbox_px"]
-        color = (0, 60, 255) if d["imminent"] else (40, 210, 90)
+        color = (0, 60, 255) if d["imminent"] else (45, 220, 110)
         cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
         ttc_str = f" TTC:{d['ttc_s']:.1f}s" if d["ttc_s"] is not None else ""
-        label = f"{d['category']} {d['distance_m']:.1f}m{ttc_str}"
-        cv2.putText(canvas, label, (x1, max(24, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.58, color, 2)
+        label = f"{d['category']} {d['confidence']:.2f} | {d['distance_m']:.1f}m{ttc_str}"
+        cv2.putText(canvas, label, (x1, max(104, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.54, color, 2)
 
-    # Top status bar
-    cv2.rectangle(canvas, (0, 0), (w, 86), (18, 22, 28), -1)
+    # 3. MediaPipe 21-joint hand skeleton + 56-D gesture label
+    for hd in hands:
+        pts = hd["pts_px"]
+        bone_color = (0, 150, 255) if hd["near_face"] else (255, 220, 40)
+        for i, j in HAND_CONNECTIONS:
+            cv2.line(canvas, pts[i], pts[j], bone_color, 2)
+        for px, py in pts:
+            cv2.circle(canvas, (px, py), 4, (255, 255, 255), -1)
+            cv2.circle(canvas, (px, py), 2, bone_color, -1)
+        wx, wy = pts[0]
+        cv2.putText(
+            canvas,
+            f"56D: {hd['status']}",
+            (max(12, wx - 40), max(108, wy + 26)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.58,
+            bone_color,
+            2,
+        )
+
+    # 4. Top status bar
+    cv2.rectangle(canvas, (0, 0), (w, 90), (16, 20, 26), -1)
     tier, target_fps = recommended_sensor_schedule(engine.profile, engine.mobility)
     top_line = f"{PROFILE_LABELS_EN[engine.profile]}  |  {engine.mobility.value.upper()}  |  {tier} ({target_fps}fps)"
-    cv2.putText(canvas, top_line, (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.60, (235, 240, 245), 2)
+    cv2.putText(canvas, top_line, (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (240, 244, 248), 2)
 
     stats = (
-        f"FPS:{fps:4.1f}  |  Baseline Alerts: {engine.baseline_alerts}  vs  "
-        f"ECP Alerts: {engine.ecp_alerts}  |  Preempts: {engine.preemptions}  |  "
-        f"0-px buf: {len(engine.ring_buffer)}"
+        f"FPS:{fps:4.1f} | Objects:{len(detections)} | Hands:{len(hands)} | "
+        f"Base:{engine.baseline_alerts} vs ECP:{engine.ecp_alerts} | "
+        f"Preempt:{engine.preemptions} | FaceBlock:{engine.near_face_suppressions}"
     )
-    cv2.putText(canvas, stats, (14, 56), cv2.FONT_HERSHEY_SIMPLEX, 0.54, (130, 225, 255), 1)
+    cv2.putText(canvas, stats, (14, 56), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (120, 230, 255), 1)
     cv2.putText(
         canvas,
-        "Keys: [1-6] Profile  [w] Mobility  [o] OCR  [h] Horn  [s] SOS  [d] Dump 0-px JSONL  [q] Quit",
-        (14, 78),
+        "Keys: [1-6] Profile  [w] Mobility  [o] Describe Scene  [h] Horn  [s] SOS  [d] Dump 0-px JSONL  [q] Quit",
+        (14, 80),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.44,
         (170, 180, 190),
@@ -437,27 +672,27 @@ def draw_hud(
     )
 
     if occluded:
-        cv2.rectangle(canvas, (0, 86), (w, 128), (0, 30, 220), -1)
+        cv2.rectangle(canvas, (0, 90), (w, 132), (0, 30, 220), -1)
         cv2.putText(
             canvas,
             "LENS OCCLUDED DETECTED (LUMA FAST-PATH)",
-            (16, 114),
+            (16, 118),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.72,
             (255, 255, 255),
             2,
         )
 
-    # Bottom high-contrast caption & haptic bar
+    # 5. Bottom high-contrast caption & haptic bar
     active_flash = (now - engine.last_alert_time) < 2.2
-    bar_color = (20, 24, 30) if not active_flash else (20, 50, 95)
+    bar_color = (18, 22, 28) if not active_flash else (20, 52, 100)
     cv2.rectangle(canvas, (0, h - 78), (w, h), bar_color, -1)
     cv2.putText(
         canvas,
         f"[{engine.last_modality.upper()}] {engine.last_caption}"[:96],
         (14, h - 46),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.60,
+        0.58,
         (255, 255, 255),
         2,
     )
@@ -467,77 +702,83 @@ def draw_hud(
             f"HAPTIC: {engine.last_haptic}",
             (14, h - 16),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.58,
+            0.56,
             (80, 220, 255),
             2,
         )
     return canvas
 
 
-def run_headless_check(weights_path: Path) -> int:
-    """Smoke-tests YOLO11n load + occlusion + TTC + preemption + 0-pixel dump + eval metrics."""
-    print("[1/4] Loading YOLO11n & ECP engine...")
-    engine = DemoEngine(weights_path=weights_path, imgsz=320, conf=0.35)
+def run_headless_check(weights_dir: Path) -> int:
+    print("[1/4] Loading YOLO11n + MediaPipe Hand/Face models...")
+    engine = DemoEngine(weights_dir=weights_dir, imgsz=320, conf=0.30)
+    try:
+        print(
+            f"      Hands={'OK' if engine.hand_landmarker else 'SKIP'} | "
+            f"Face={'OK' if engine.face_landmarker else 'SKIP'}"
+        )
 
-    print("[2/4] Running real YOLO11n inference on synthetic frame + occluded frame...")
-    lit = np.full((360, 640, 3), 130, dtype=np.uint8)
-    cv2.rectangle(lit, (120, 80), (520, 290), (200, 180, 150), -1)
-    dets, occ_lit = engine.process_frame(lit, timestamp=1.0, speaker=None)
-    assert not occ_lit, "Lit textured frame must not trigger occlusion"
+        print("[2/4] Running inference on synthetic frame + occluded frame...")
+        lit = np.full((360, 640, 3), 130, dtype=np.uint8)
+        cv2.rectangle(lit, (120, 80), (520, 290), (200, 180, 150), -1)
+        _, _, _, occ_lit = engine.process_frame(lit, timestamp=1.0, speaker=None)
+        assert not occ_lit
 
-    dark = np.full((360, 640, 3), 4, dtype=np.uint8)
-    _, occ_dark = engine.process_frame(dark, timestamp=1.5, speaker=None)
-    assert occ_dark, "Covered dark frame must trigger occlusion"
+        dark = np.full((360, 640, 3), 4, dtype=np.uint8)
+        _, _, _, occ_dark = engine.process_frame(dark, timestamp=1.5, speaker=None)
+        assert occ_dark
 
-    print("[3/4] Testing OCR preemption & blind-deaf haptic-only routing...")
-    engine.profile = ImpairmentProfile.BLIND
-    assert engine.inject_event("ocr_text", AlertPriority.SCENE_AND_OCR, 4.0, "Tram xe buyt Ben Thanh", "Trạm xe buýt")
-    assert engine.inject_event("sos", AlertPriority.SOS_EMERGENCY, 4.2, "SOS", "SOS")
-    assert engine.preemptions >= 1
+        print("[3/4] Testing live scene narration preemption & blind-deaf haptic-only...")
+        engine.profile = ImpairmentProfile.BLIND
+        assert engine.describe_live_scene(4.0, speaker=None)
+        assert engine.inject_event("sos", AlertPriority.SOS_EMERGENCY, 4.2, "SOS", "SOS")
+        assert engine.preemptions >= 1
 
-    engine.profile = ImpairmentProfile.BLIND_DEAF
-    assert engine.inject_event("horn", AlertPriority.ENV_SOUND_ALERT, 8.0, "Horn", "Còi xe")
-    assert engine.last_modality == OutputModality.HAPTIC_CODE.value
+        engine.profile = ImpairmentProfile.BLIND_DEAF
+        assert engine.inject_event("horn", AlertPriority.ENV_SOUND_ALERT, 8.0, "Horn", "Còi xe")
+        assert engine.last_modality == OutputModality.HAPTIC_CODE.value
 
-    print("[4/4] Dumping 0-pixel 4s buffer & running ecp.eval metrics...")
-    dump_path = engine.dump_ring_buffer(ROOT / "incidents")
-    gt = [GroundTruthWindow("camera_occluded", 1.4, 2.2), GroundTruthWindow("horn", 7.8, 8.6)]
-    preds = [PredictedTrigger("camera_occluded", 1.5), PredictedTrigger("horn", 8.0)]
-    rep = evaluate_event_stream(gt, preds, session_duration_s=30.0)
-    print(f"      Dump OK: {dump_path.name} ({len(engine.ring_buffer)} structural records, 0 pixels)")
-    print(f"      Sample eval: recall={rep.recall}, miss={rep.miss_rate}, p50={rep.latency_p50_ms}ms")
-    print("HEADLESS CHECK PASSED.")
-    return 0
+        print("[4/4] Dumping 0-pixel 4s buffer & running ecp.eval metrics...")
+        dump_path = engine.dump_ring_buffer(ROOT / "incidents")
+        gt = [GroundTruthWindow("camera_occluded", 1.4, 2.2), GroundTruthWindow("horn", 7.8, 8.6)]
+        preds = [PredictedTrigger("camera_occluded", 1.5), PredictedTrigger("horn", 8.0)]
+        rep = evaluate_event_stream(gt, preds, session_duration_s=30.0)
+        print(f"      Dump OK: {dump_path.name} ({len(engine.ring_buffer)} records, 0 pixels)")
+        print(f"      Sample eval: recall={rep.recall}, miss={rep.miss_rate}, p50={rep.latency_p50_ms}ms")
+        print("HEADLESS CHECK PASSED.")
+        return 0
+    finally:
+        engine.close()
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ECP Live Webcam Demo (YOLO11n + TTC + 6 Profiles)")
+    parser = argparse.ArgumentParser(description="ECP Multimodal Live Demo")
     parser.add_argument("--video", type=str, default=None, help="Optional video file instead of webcam")
     parser.add_argument("--camera", type=int, default=0, help="Webcam index (default: 0)")
-    parser.add_argument("--weights", type=str, default=str(ROOT / "weights" / "yolo11n.pt"))
+    parser.add_argument("--weights-dir", type=str, default=str(ROOT / "weights"))
     parser.add_argument("--no-tts", action="store_true", help="Disable macOS Vietnamese voice output")
     parser.add_argument("--headless-check", action="store_true", help="Run non-GUI verification and exit")
     args = parser.parse_args()
 
-    weights_path = Path(args.weights)
+    weights_dir = Path(args.weights_dir)
     if args.headless_check:
-        return run_headless_check(weights_path)
+        return run_headless_check(weights_dir)
 
     cap = cv2.VideoCapture(args.video if args.video else args.camera)
     if not cap.isOpened():
         print(f"ERROR: Could not open video source ({args.video or args.camera}).", file=sys.stderr)
         return 1
 
-    engine = DemoEngine(weights_path=weights_path, imgsz=416, conf=0.40)
+    engine = DemoEngine(weights_dir=weights_dir, imgsz=416, conf=0.30)
     speaker = AsyncVietnameseSpeaker(enabled=not args.no_tts)
     mobility_cycle = [MobilityState.WALKING, MobilityState.STATIONARY, MobilityState.CONVERSING]
     mob_idx = 0
     prev_t = time.monotonic()
     fps = 0.0
 
-    win_name = "ECP Live Demo — YOLO11n + TTC + 6 Profiles"
+    win_name = "ECP Multimodal Demo — YOLO11n (80) + MediaPipe 21-Joint + Face Gate"
     cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(win_name, 1080, 640)
+    cv2.resizeWindow(win_name, 1120, 660)
     brought_to_front = False
 
     try:
@@ -551,8 +792,8 @@ def main() -> int:
             fps = 0.85 * fps + 0.15 * (1.0 / dt)
             prev_t = now
 
-            dets, occ = engine.process_frame(frame, timestamp=now, speaker=speaker)
-            vis = draw_hud(frame, engine, dets, occ, fps, now)
+            dets, hands, face_bbox, occ = engine.process_frame(frame, timestamp=now, speaker=speaker)
+            vis = draw_hud(frame, engine, dets, hands, face_bbox, occ, fps, now)
             cv2.imshow(win_name, vis)
 
             if not brought_to_front:
@@ -579,15 +820,7 @@ def main() -> int:
                 mob_idx = (mob_idx + 1) % len(mobility_cycle)
                 engine.mobility = mobility_cycle[mob_idx]
             elif key == ord("o"):
-                engine.inject_event(
-                    "ocr_text",
-                    AlertPriority.SCENE_AND_OCR,
-                    now,
-                    "OCR: Tram xe buyt Ben Thanh - Huong Quan 1",
-                    "Trạm xe buýt Bến Thành, hướng Quận 1",
-                    utterance_duration_s=3.5,
-                    speaker=speaker,
-                )
+                engine.describe_live_scene(now, speaker=speaker)
             elif key == ord("h"):
                 engine.inject_event(
                     "horn",
@@ -612,6 +845,7 @@ def main() -> int:
                 out_path = engine.dump_ring_buffer(ROOT / "incidents")
                 engine.last_caption = f"Saved 0-pixel 4s dump -> {out_path.name}"
     finally:
+        engine.close()
         speaker.stop()
         cap.release()
         cv2.destroyAllWindows()
