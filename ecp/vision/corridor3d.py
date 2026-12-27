@@ -188,7 +188,7 @@ def analyze_walkable_corridor(
     corridor_half_width_m: float = 0.38,
     max_range_m: float = 4.5,
     obstacle_height_m: float = 0.18,
-    dropoff_depth_m: float = -0.15,
+    dropoff_depth_m: float = -0.20,
     ground_plane: Optional[GroundPlaneModel] = None,
 ) -> Corridor3DResult:
     """
@@ -229,12 +229,20 @@ def analyze_walkable_corridor(
         obs_xs = x_map[obs_mask]
         obs_hour = _x_to_clock_hour(float(np.median(obs_xs)), nearest_obs_m)
 
-    # 3D Drop-offs / Downward Stairs (below floor plane in forward corridor)
-    drop_mask = in_corridor & (height_above_floor <= dropoff_depth_m) & (z_map <= 3.5)
-    has_dropoff = int(np.count_nonzero(drop_mask)) >= 14
+    # 3D Drop-offs / Downward Stairs: ONLY valid when a pitched walkable floor plane is verified
+    has_dropoff = False
     nearest_drop_m: Optional[float] = None
-    if has_dropoff:
-        nearest_drop_m = round(float(np.percentile(z_map[drop_mask], 10)), 2)
+    if (
+        ground_plane is not None
+        and ground_plane.inlier_ratio >= 0.50
+        and 4.0 <= ground_plane.pitch_deg <= 45.0
+    ):
+        fg_floor = in_corridor & (np.abs(height_above_floor) <= 0.10) & (z_map < 2.2)
+        if int(np.count_nonzero(fg_floor)) >= 25:
+            drop_mask = in_corridor & (height_above_floor <= dropoff_depth_m) & (z_map <= 2.4)
+            if int(np.count_nonzero(drop_mask)) >= 25:
+                has_dropoff = True
+                nearest_drop_m = round(float(np.percentile(z_map[drop_mask], 10)), 2)
 
     # 5-Sector Polar Clearance Field (10h, 11h, 12h, 1h, 2h)
     angles_deg = np.degrees(np.arctan2(x_map, np.maximum(0.1, z_map)))
@@ -246,7 +254,12 @@ def analyze_walkable_corridor(
         2: (18.0, 32.0),
     }
     polar_clearance: Dict[int, float] = {}
-    blocking = (height_above_floor >= obstacle_height_m) & (height_above_floor <= 1.75) & (z_map >= 0.30)
+    blocking = (
+        (height_above_floor >= obstacle_height_m)
+        & (height_above_floor <= 1.75)
+        & (z_map >= 0.30)
+        & (z_map <= max_range_m)
+    )
     for hour, (a_lo, a_hi) in sector_bounds.items():
         sec_mask = blocking & (angles_deg >= a_lo) & (angles_deg < a_hi)
         if int(np.count_nonzero(sec_mask)) >= 8:

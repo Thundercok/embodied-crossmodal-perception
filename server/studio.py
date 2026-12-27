@@ -26,7 +26,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 import urllib.request
 
 import cv2
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -154,6 +154,8 @@ class StudioRuntime:
         self.auto_ocr = False
 
         self.latest_jpeg: Optional[bytes] = None
+        self.latest_depth_jpeg: Optional[bytes] = None
+        self._dropoff_streak: int = 0
         self.latest_state: Dict[str, Any] = {
             "profile": self.profile.value,
             "mobility": self.mobility.value,
@@ -245,12 +247,20 @@ class StudioRuntime:
         gait_rep = self.gait.evaluate(gray)
         occluded = check_camera_occlusion(gait_rep.luma_mean, float(np.std(gray)))
 
-        # 1. YOLO11n (all 80 classes)
+        # 1. Encode raw camera frame immediately so /api/frame.jpg is never blank on warmup
+        if self.latest_jpeg is None:
+            ok_init, buf_init = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 75])
+            if ok_init:
+                with self._frame_lock:
+                    self._latest_frame_bgr = frame_bgr
+                    self.latest_jpeg = buf_init.tobytes()
+
+        # 2. YOLO11n (all 80 classes)
         t0 = time.monotonic()
         res = self.yolo.predict(frame_bgr, imgsz=416, conf=0.32, verbose=False)
         self._lat_yolo_ms = round((time.monotonic() - t0) * 1000.0, 1)
 
-        # 2. Depth-Anything-V2-Small on MPS + 3D RANSAC Corridor
+        # 3. Depth-Anything-V2-Small on MPS + 3D RANSAC Corridor
         if run_depth:
             td = time.monotonic()
             rgb_small = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
@@ -259,6 +269,16 @@ class StudioRuntime:
             depth_m, plane = calibrate_relative_depth_from_chest_height(inv_d, intr)
             self._depth_cache = analyze_walkable_corridor(depth_m, intr, ground_plane=plane)
             self._lat_depth_ms = round((time.monotonic() - td) * 1000.0, 1)
+
+            # Render Depth Heatmap JPEG for live X-Ray viewport
+            d_min, d_max = float(inv_d.min()), float(inv_d.max())
+            d_norm = ((inv_d - d_min) / max(1e-5, d_max - d_min) * 255.0).astype(np.uint8)
+            d_color = cv2.applyColorMap(d_norm, cv2.COLORMAP_INFERNO)
+            d_color = cv2.resize(d_color, (320, 180), interpolation=cv2.INTER_NEAREST)
+            ok_d, buf_d = cv2.imencode(".jpg", d_color, [cv2.IMWRITE_JPEG_QUALITY, 75])
+            if ok_d:
+                with self._frame_lock:
+                    self.latest_depth_jpeg = buf_d.tobytes()
 
         corridor = self._depth_cache
         detections_vis: List[dict] = []
@@ -314,17 +334,21 @@ class StudioRuntime:
                         if dec.modality == OutputModality.TTS_AUDIO:
                             self.speaker.speak(dec.spoken_vi, preempt=dec.preempts_current)
 
-        # 3D drop-off hazard check
-        if corridor is not None and corridor.has_dropoff and corridor.nearest_dropoff_m is not None:
-            drop_b = self.tracker.update_detection(
-                "dropoff", DirectionZone.CENTER, 12, corridor.nearest_dropoff_m, now, is_3d_dropoff=True
-            )
-            dec = self.scheduler.evaluate_hazard(drop_b, self.profile, self.mobility, now)
-            if dec.should_fire:
-                self._ecp_alerts += 1
-                self.latest_state["caption_vi"] = dec.caption_vi
-                if dec.modality == OutputModality.TTS_AUDIO:
-                    self.speaker.speak(dec.spoken_vi, preempt=True)
+        # 3D drop-off hazard check (requires 3 consecutive verified floor-plane drop-off detections)
+        if corridor is not None and corridor.has_dropoff and corridor.ground_plane is not None and corridor.nearest_dropoff_m is not None:
+            self._dropoff_streak += 1
+            if self._dropoff_streak >= 3:
+                drop_b = self.tracker.update_detection(
+                    "dropoff", DirectionZone.CENTER, 12, corridor.nearest_dropoff_m, now, is_3d_dropoff=True
+                )
+                dec = self.scheduler.evaluate_hazard(drop_b, self.profile, self.mobility, now)
+                if dec.should_fire:
+                    self._ecp_alerts += 1
+                    self.latest_state["caption_vi"] = dec.caption_vi
+                    if dec.modality == OutputModality.TTS_AUDIO:
+                        self.speaker.speak(dec.spoken_vi, preempt=dec.preempts_current)
+        else:
+            self._dropoff_streak = 0
 
         active_tracks = self.tracker.prune(now)
 
@@ -629,15 +653,41 @@ def create_studio_app(runtime: Optional[StudioRuntime] = None) -> FastAPI:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         return {"ok": True, "file": path.name, "records": len(rows)}
 
+    @app.get("/api/frame.jpg")
+    def get_frame_jpg() -> Response:
+        with rt._frame_lock:
+            jpg = rt.latest_jpeg
+        if jpg is None:
+            blank = np.zeros((180, 320, 3), dtype=np.uint8)
+            _, buf = cv2.imencode(".jpg", blank)
+            jpg = buf.tobytes()
+        return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/depth.jpg")
+    def get_depth_jpg() -> Response:
+        with rt._frame_lock:
+            jpg = rt.latest_depth_jpeg
+        if jpg is None:
+            blank = np.zeros((180, 320, 3), dtype=np.uint8)
+            _, buf = cv2.imencode(".jpg", blank)
+            jpg = buf.tobytes()
+        return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
     @app.get("/api/video.mjpg")
-    def video_stream() -> StreamingResponse:
-        def _gen():
+    async def video_stream() -> StreamingResponse:
+        async def _gen():
             while True:
                 with rt._frame_lock:
                     jpg = rt.latest_jpeg
                 if jpg is not None:
-                    yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-                time.sleep(0.04)
+                    yield (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(jpg)}\r\n\r\n".encode()
+                        + jpg
+                        + b"\r\n"
+                    )
+                await asyncio.sleep(0.05)
 
         return StreamingResponse(_gen(), media_type="multipart/x-mixed-replace; boundary=frame")
 
@@ -699,13 +749,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="ECP v0.2 FastAPI Real-Sensor Studio")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--headless-check", action="store_true")
     args = parser.parse_args()
 
     if args.headless_check:
         return run_headless_check()
 
+    import webbrowser
     import uvicorn
+
+    if not args.no_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(f"http://{args.host}:{args.port}")).start()
 
     app = create_studio_app()
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")

@@ -61,10 +61,17 @@ class VoIDecision:
 class VoIChannelScheduler:
     """Decision-theoretic channel scheduler over Kalman hazard beliefs and homing targets."""
 
-    def __init__(self, repeat_half_life_s: float = 2.6, min_net_voi: float = 0.15) -> None:
+    def __init__(
+        self,
+        repeat_half_life_s: float = 2.6,
+        min_net_voi: float = 0.15,
+        min_repeat_interval_s: float = 4.5,
+    ) -> None:
         self.repeat_half_life_s = repeat_half_life_s
         self.min_net_voi = min_net_voi
+        self.min_repeat_interval_s = min_repeat_interval_s
         self._last_fired_at: Dict[str, float] = {}
+        self._last_fired_z: Dict[str, float] = {}
         self._active_priority: AlertPriority = AlertPriority.CONVERSATION
         self._active_until: float = 0.0
         self._homing_target: Optional[str] = None
@@ -112,7 +119,10 @@ class VoIChannelScheduler:
 
         risk_term = belief.collision_prob
         if belief.is_3d_dropoff:
-            risk_term = max(risk_term, 0.88)
+            risk_term = max(
+                risk_term,
+                0.78 if belief.z_m <= 1.8 else (0.55 if belief.z_m <= 2.2 else 0.05),
+            )
 
         # Channel occupation cost (high if colliding with equal/higher priority)
         busy = now < self._active_until
@@ -120,13 +130,36 @@ class VoIChannelScheduler:
         if busy:
             c_channel = 0.25 if AlertPriority.COLLISION_HAZARD > self._active_priority else 1.20
 
-        # Repeat suppression penalty decaying with time
+        # Hard refractory anti-repeat gate + post-refractory decay
         prev_t = self._last_fired_at.get(belief.track_id)
+        if prev_t is not None and (now - prev_t) < self.min_repeat_interval_s:
+            prev_z = self._last_fired_z.get(belief.track_id, belief.z_m)
+            acute_escalation = (
+                belief.z_m <= 0.95
+                and belief.z_m <= 0.65 * prev_z
+                and belief.collision_prob >= 0.85
+            )
+            if not acute_escalation:
+                waveform = encode_spatial_hazard_haptic(belief.category, belief.clock_hour, belief.collision_prob)
+                return VoIDecision(
+                    should_fire=False,
+                    modality=primary_modality(profile, AlertPriority.COLLISION_HAZARD),
+                    companion_haptic=False,
+                    preempts_current=False,
+                    net_voi=-1.0,
+                    spoken_vi="",
+                    caption_vi="",
+                    tactile_waveform=waveform,
+                    belief_snapshot=belief,
+                )
+
         c_repeat = 0.0
         if prev_t is not None:
             dt = max(0.0, now - prev_t)
-            if dt < self.repeat_half_life_s and belief.collision_prob < 0.85:
-                c_repeat = 1.15 * (1.0 - dt / self.repeat_half_life_s)
+            if self.min_repeat_interval_s <= dt < (self.min_repeat_interval_s + self.repeat_half_life_s):
+                c_repeat = w_safety * 0.75 * (
+                    1.0 - (dt - self.min_repeat_interval_s) / self.repeat_half_life_s
+                )
 
         net_voi = round(w_safety * risk_term - c_channel - c_repeat, 4)
         should_fire = net_voi >= self.min_net_voi
@@ -145,6 +178,7 @@ class VoIChannelScheduler:
 
         if should_fire:
             self._last_fired_at[belief.track_id] = now
+            self._last_fired_z[belief.track_id] = belief.z_m
             self._active_priority = AlertPriority.COLLISION_HAZARD
             self._active_until = now + 1.5
 
@@ -195,6 +229,7 @@ class VoIChannelScheduler:
 
     def reset(self) -> None:
         self._last_fired_at.clear()
+        self._last_fired_z.clear()
         self._active_priority = AlertPriority.CONVERSATION
         self._active_until = 0.0
         self._last_homing_at = -10.0

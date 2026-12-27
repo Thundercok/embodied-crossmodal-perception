@@ -117,9 +117,14 @@
   <!-- RIGHT: Engine X-Ray -->
   <div>
     <div class="card">
-      <h2>Camera sống + Khung xương 21 khớp + Kalman Tracks</h2>
-      <div class="video-wrap">
-        <img src="/api/video.mjpg" alt="ECP Live Camera" />
+      <h2>Camera sống + Bản đồ độ sâu 3D (MPS)</h2>
+      <div class="xray-grid">
+        <div class="video-wrap">
+          <img id="live-cam" src="/api/frame.jpg" alt="ECP Live Camera" />
+        </div>
+        <div class="video-wrap">
+          <img id="live-depth" src="/api/depth.jpg" alt="ECP 3D Depth Heatmap" />
+        </div>
       </div>
     </div>
 
@@ -293,6 +298,16 @@ function connectWS() {
   ws.onclose = () => setTimeout(connectWS, 1200);
 }
 connectWS();
+
+function pumpImage(id, url, delayMs) {
+  const img = document.getElementById(id);
+  const next = () => setTimeout(() => { img.src = `${url}?t=${Date.now()}`; }, delayMs);
+  img.onload = next;
+  img.onerror = () => setTimeout(next, 400);
+  img.src = `${url}?t=${Date.now()}`;
+}
+pumpImage("live-cam", "/api/frame.jpg", 55);
+pumpImage("live-depth", "/api/depth.jpg", 180);
 </script>
 </body>
 </html>

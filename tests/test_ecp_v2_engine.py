@@ -47,7 +47,7 @@ def _make_hand(cx: float = 0.5, cy: float = 0.65, open_palm: bool = True) -> lis
 
 class TestPillar1CorridorAndGait(unittest.TestCase):
     def test_ransac_calibration_and_3d_obstacle_plus_dropoff(self) -> None:
-        z_true, intr = _synthetic_floor_depth(h=96, w=128, chest_h=1.18, pitch_deg=12.0)
+        z_true, intr = _synthetic_floor_depth(h=96, w=128, chest_h=1.18, pitch_deg=25.0)
         # Uncalibrated inverse depth scaled by arbitrary factor 7.5
         inv_depth = 7.5 / z_true
         depth_m, plane = calibrate_relative_depth_from_chest_height(inv_depth, intr, nominal_chest_height_m=1.18)
@@ -65,10 +65,19 @@ class TestPillar1CorridorAndGait(unittest.TestCase):
 
         # Inject downward drop-off / stairs in center forward corridor
         drop_depth = depth_m.copy()
-        drop_depth[65:88, 50:78] = 3.20
+        drop_depth[55:80, 50:78] = 2.35
         res_drop = analyze_walkable_corridor(drop_depth, intr, ground_plane=plane)
         self.assertTrue(res_drop.has_dropoff)
         self.assertIsNotNone(res_drop.nearest_dropoff_m)
+
+    def test_horizontal_room_wall_without_floor_never_triggers_false_dropoff(self) -> None:
+        intr = CameraIntrinsics.from_fov(128, 96, hfov_deg=65.0)
+        # Horizontal desk/room view: back wall at 3.5m, person at 0.75m, no floor plane
+        room_depth = np.full((96, 128), 3.5, dtype=np.float32)
+        room_depth[25:92, 42:86] = 0.75
+        res = analyze_walkable_corridor(room_depth, intr, ground_plane=None, max_range_m=4.5)
+        self.assertFalse(res.has_dropoff)
+        self.assertTrue(all(v <= 4.5 for v in res.polar_clearance_m.values()))
 
     def test_gait_keyframe_rejects_blur_and_detects_sharp_apex(self) -> None:
         sel = GaitKeyframeSelector(min_sharpness=25.0, max_motion_px=4.0)
@@ -122,6 +131,18 @@ class TestPillar2KalmanAndVoI(unittest.TestCase):
         dec = sched.evaluate_hazard(b, ImpairmentProfile.BLIND, MobilityState.WALKING, now=6.4)
         self.assertTrue(dec.should_fire)
         self.assertTrue(dec.preempts_current)
+
+    def test_voi_refractory_gate_blocks_repeated_dropoff_spam(self) -> None:
+        sched = VoIChannelScheduler(min_repeat_interval_s=4.5)
+        tracker = MultiHazardBeliefTracker()
+        fire_count = 0
+        for i in range(20):
+            t = 10.0 + i * 0.2
+            b = tracker.update_detection("dropoff", DirectionZone.CENTER, 12, 1.5, t, is_3d_dropoff=True)
+            dec = sched.evaluate_hazard(b, ImpairmentProfile.BLIND, MobilityState.WALKING, now=t)
+            if dec.should_fire:
+                fire_count += 1
+        self.assertEqual(fire_count, 1)
 
 
 class TestPillar3SignAudioFaceHaptics(unittest.TestCase):
