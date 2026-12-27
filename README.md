@@ -14,7 +14,7 @@
 ---
 
 > **Development Status: Active — Phase 1 (Core Perception Math, Arbitration & Evaluation Harness).**
-> What exists today: a zero-dependency Python reference core (`ecp/`) covered by 13 synthetic unit tests, an event-level metrics module (`ecp/eval/`) with no field data run through it yet, and a FastAPI *prompt-preview* stub (`server/`) that builds the Vietnamese system prompt but calls no VLM and accepts no image. `android/` holds only a planning README; no Kotlin code, trained model, or on-device measurement exists yet.
+> What exists today: a zero-dependency Python reference core (`ecp/`) covered by 107 deterministic unit tests on synthetic inputs (1 of them needs `fastapi` and is skipped without it), an event-level metrics module (`ecp/eval/`) with no field data run through it yet, and a FastAPI *prompt-preview* stub (`server/`) that builds the Vietnamese system prompt but calls no VLM and accepts no image. `android/` holds only a planning README; no Kotlin code, trained model, or on-device measurement exists yet.
 >
 > *Lineage:* Evolved from our desktop hands-free intent inference work (`GestureFlow`), frozen at git tag `gestureflow-macos-final` and preserved under [`archive/gestureflow_macos_202612/`](archive/gestureflow_macos_202612/).
 
@@ -96,7 +96,7 @@ embodied-crossmodal-perception/
 ├── docs/
 │   └── ARCHITECTURE.md          # Dev 1 <-> Dev 2 interface specification & sprint breakdown
 ├── tests/
-│   └── test_ecp_core.py         # 13 deterministic unit tests on synthetic inputs
+│   └── test_*.py                # 107 deterministic unit tests on synthetic inputs (no field data)
 └── archive/
     └── gestureflow_macos_202612/# Frozen macOS Swift/CoreML GestureFlow milestone for reference
 ```
