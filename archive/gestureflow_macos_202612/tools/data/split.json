@@ -1,0 +1,14 @@
+{
+  "seed": 42,
+  "test_ratio": 0.3,
+  "train_files": [
+    "tools/data/synthetic_sessions/session_01_subject1_norm.jsonl",
+    "tools/data/synthetic_sessions/session_02_subject2_small.jsonl",
+    "tools/data/synthetic_sessions/session_03_subject3_large.jsonl",
+    "tools/data/synthetic_sessions/session_05_subject5_left_mirror.jsonl",
+    "tools/data/synthetic_sessions/session_06_subject6_jitter.jsonl"
+  ],
+  "test_files": [
+    "tools/data/synthetic_sessions/session_04_subject4_tilt.jsonl"
+  ]
+}

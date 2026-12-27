@@ -4,31 +4,24 @@
 ._*
 .Spotlight-V100
 .Trashes
-ehthumbs.db
 Thumbs.db
 
-# Unity generated
-/[Ll]ibrary/
-/[Tt]emp/
-/[Oo]bj/
-/[Bb]uild/
-/[Bb]uilds/
-/[Ll]ogs/
-/[Uu]ser[Ss]ettings/
-/[Mm]emoryCaptures/
-*.log
-
-# Swift / macOS build artifacts
-.build/
-*.app
-*.o
-*.dylib
-*.mlmodelc
-GestureFlowApp/tools/vision_benchmark
+# Android / Gradle / Kotlin
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.dex
+*.class
+.idea/
+*.iml
 
 # Python / Virtualenv / Cache
 .venv/
 .cache/
+.pytest_cache/
+.ruff_cache/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -36,4 +29,20 @@ __pycache__/
 .env
 .eggs/
 *.egg-info/
-tools/data/
+dist/
+
+# Local recordings, weights, and worktrees (never commit unconsented raw media)
+recordings/
+incidents/
+weights/
+*.tflite
+*.litert
+*.onnx
+*.pt
+.claude/worktrees/
+.rat_worktrees/
+
+# Archived Swift build artifacts
+.build/
+*.app
+*.mlmodelc

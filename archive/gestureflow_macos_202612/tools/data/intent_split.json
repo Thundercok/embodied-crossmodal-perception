@@ -1,0 +1,20 @@
+{
+  "train": [
+    "session_01_subject1_norm.jsonl",
+    "session_02_subject2_small.jsonl",
+    "session_03_subject3_large.jsonl",
+    "session_05_subject5_left.jsonl",
+    "session_06_subject6_jitter.jsonl"
+  ],
+  "test": [
+    "session_04_subject4_tilt.jsonl"
+  ],
+  "classes": [
+    "idle",
+    "hover",
+    "pre_click",
+    "drag",
+    "scroll"
+  ],
+  "window_size": 10
+}
