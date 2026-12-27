@@ -42,6 +42,8 @@ class EvaluationReport:
 
 def wilson_ci_95(successes: int, total: int, z: float = 1.959964) -> Tuple[float, float]:
     """95% Wilson score interval for binomial proportions (accurate at small sample sizes)."""
+    if total > 0 and not (0 <= successes <= total):
+        raise ValueError(f"successes must be in [0, total], got {successes}/{total}")
     if total <= 0:
         return (0.0, 0.0)
     p = successes / total
@@ -72,11 +74,25 @@ def evaluate_event_stream(
 ) -> EvaluationReport:
     """
     Matches discrete predicted triggers against ground-truth hazard/sign/sound windows.
-    - First matching trigger inside `[start_s, end_s + grace_after_end_s]` counts as a True Positive
-      with latency `(trigger.timestamp_s - window.start_s) * 1000` ms.
+    - Triggers are matched to same-category windows by time `[start_s, end_s + grace_after_end_s]`
+      as a maximum one-to-one matching (each trigger takes the unmatched window that closes
+      first); a matched trigger is a True Positive with latency
+      `(trigger.timestamp_s - window.start_s) * 1000` ms.
+    - Windows must be finite with `end_s >= start_s`; trigger times and the session length must
+      be finite (ValueError otherwise, instead of silently counting a bad window as a miss).
     - Triggers falling outside any matching ground-truth window count as False Alarms.
     """
-    preds = sorted(predictions, key=lambda p: p.timestamp_s)
+    if not (math.isfinite(session_duration_s) and session_duration_s >= 0.0):
+        raise ValueError(f"session_duration_s must be finite and >= 0, got {session_duration_s!r}")
+    if not (math.isfinite(grace_after_end_s) and grace_after_end_s >= 0.0):
+        raise ValueError(f"grace_after_end_s must be finite and >= 0, got {grace_after_end_s!r}")
+    for win in ground_truth:
+        if not (math.isfinite(win.start_s) and math.isfinite(win.end_s)) or win.end_s < win.start_s:
+            raise ValueError(f"Ground-truth window must be finite with end_s >= start_s: {win!r}")
+    preds = sorted(predictions, key=lambda p: (p.timestamp_s, p.category))
+    for trig in preds:
+        if not math.isfinite(trig.timestamp_s):
+            raise ValueError(f"Non-finite trigger timestamp: {trig!r}")
     matched_windows = [False] * len(ground_truth)
     latencies_ms: List[float] = []
     false_alarms = 0
@@ -89,11 +105,18 @@ def evaluate_event_stream(
                 continue
             if win.start_s <= trig.timestamp_s <= (win.end_s + grace_after_end_s):
                 in_any_window = True
-                # Prefer a still-unmatched window so overlapping same-category events
-                # are not reported as missed when a trigger covers them.
-                if not matched_windows[idx]:
+                # Among the still-unmatched windows that contain the trigger, take the one
+                # that closes first. With triggers visited in time order this greedy is a
+                # maximum matching (a long window listed first can no longer swallow the
+                # only trigger of a short window nested inside it).
+                if not matched_windows[idx] and (
+                    matched_idx is None
+                    or (win.end_s, win.start_s) < (
+                        ground_truth[matched_idx].end_s,
+                        ground_truth[matched_idx].start_s,
+                    )
+                ):
                     matched_idx = idx
-                    break
 
         if not in_any_window:
             false_alarms += 1
