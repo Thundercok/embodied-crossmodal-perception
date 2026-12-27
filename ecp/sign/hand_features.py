@@ -9,6 +9,12 @@ Invariances guaranteed:
 2. Scale invariance (normalized by wrist -> middle_mcp palm length).
 3. In-plane rotation invariance (wrist -> middle_mcp aligned to +Y).
 4. Handedness invariance (left hand mirrored into canonical right-hand frame).
+
+Palm orientation: without a handedness label, "mirrored" is inferred from the
+pinky_mcp/index_mcp x-order, which flips both for a left hand and for a right hand
+turned palm-out, so those two map to the same features. Pass MediaPipe's `handedness`
+label to mirror by hand identity instead; the geometric x-order is then kept in the
+coordinates and reported as `meta["palm_sign"]` (+1 / -1).
 """
 
 import math
@@ -42,13 +48,26 @@ def is_hand_near_face(
     return False
 
 
-def extract_canonical_56d(raw_points: Sequence[Point2D]) -> Tuple[List[float], Dict[str, float]]:
+def extract_canonical_56d(
+    raw_points: Sequence[Point2D],
+    handedness: Optional[str] = None,
+) -> Tuple[List[float], Dict[str, float]]:
     """
     Transforms 21 image-space MediaPipe landmarks (origin top-left, Y downward)
     into a 56-D invariant posture feature vector (42 canonical coords + 14 geometric metrics).
+
+    `handedness`: optional MediaPipe label ("Left"/"Right", case-insensitive) expressed in
+    the same image frame as `raw_points`. When given, a "Left" hand is mirrored into the
+    right-hand frame and palm-in vs palm-out stay distinguishable. When None, mirroring is
+    inferred geometrically (legacy behaviour; palm orientation is then not recoverable).
     """
     if len(raw_points) != 21:
         raise ValueError(f"Expected 21 MediaPipe hand landmarks, got {len(raw_points)}")
+    hand_label: Optional[str] = None
+    if handedness is not None:
+        hand_label = handedness.strip().lower()
+        if hand_label not in ("left", "right"):
+            raise ValueError(f"handedness must be 'Left' or 'Right', got {handedness!r}")
 
     w_x, w_y = raw_points[0]
     # Convert from top-left screen coordinates (Y down) to wrist-centered Cartesian (+Y up)
@@ -70,8 +89,13 @@ def extract_canonical_56d(raw_points: Sequence[Point2D]) -> Tuple[List[float], D
         for p in scaled
     ]
 
-    # Canonical right-hand mirroring check: pinky_mcp (17) vs index_mcp (5)
-    is_mirrored = (rotated[17][0] - rotated[5][0]) < 0.0
+    # Geometric side of the pinky_mcp (17) relative to index_mcp (5): +1 for a right hand
+    # seen palm-facing (or a left hand palm-away), -1 otherwise.
+    palm_sign = 1.0 if (rotated[17][0] - rotated[5][0]) >= 0.0 else -1.0
+    if hand_label is not None:
+        is_mirrored = hand_label == "left"
+    else:
+        is_mirrored = palm_sign < 0.0
     canonical = [(-p[0], p[1]) for p in rotated] if is_mirrored else rotated
 
     coords_42: List[float] = []
@@ -116,5 +140,6 @@ def extract_canonical_56d(raw_points: Sequence[Point2D]) -> Tuple[List[float], D
         "scale": scale,
         "delta_theta": delta_theta,
         "is_mirrored": float(is_mirrored),
+        "palm_sign": palm_sign,
     }
     return coords_42 + engineered, meta

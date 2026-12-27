@@ -69,7 +69,7 @@ flowchart TD
 1. **Monocular Time-to-Collision (TTC) via Optical Divergence (`ecp/vision/ttc.py`):**
    Rather than alerting on raw 2D bounding-box area (which causes continuous false alarms on stationary walls or parked vehicles), ECP fuses 1€-smoothed projective range $Z$ with radial optical expansion $\operatorname{div}\mathbf{v} = -\dot{Z}/Z$ to trigger warnings only on **imminent closing trajectories** ($\text{TTC} \le 2.5\text{s}$) or hard proximity breaches.
 2. **56-D Canonical Invariant Sign Representation (`ecp/sign/hand_features.py`):**
-   Normalizes MediaPipe's 21 hand landmarks for translation, palm-scale, in-plane rotation, and left/right handedness, guarded by a 25%-extended upper-head proximity gate so scratching the head or adjusting glasses does not misfire as sign language.
+   Normalizes MediaPipe's 21 hand landmarks for translation, palm-scale, in-plane rotation, and left/right handedness (taken from MediaPipe's handedness label when supplied, so palm-in and palm-out stay distinct; otherwise inferred geometrically, which merges them), guarded by a 25%-extended upper-head proximity gate so scratching the head or adjusting glasses does not misfire as sign language.
 3. **$O(1)$ Bayesian Context Fusion & Preemptive Alert Arbiter (`ecp/arbitration/`):**
    Combines raw detector posteriors with `(ImpairmentProfile, MobilityState)` priors in a single pass over at most six tasks (not benchmarked), enforces per-zone anti-repeat cooldowns (with acute TTC-halving breakthrough), preempts ongoing OCR narration when a collision hazard appears, and guarantees profile-valid output channels.
 4. **0-Pixel Privacy-Safe Flight Recorder & Event Evaluator (`ecp/telemetry/`, `ecp/eval/`):**
