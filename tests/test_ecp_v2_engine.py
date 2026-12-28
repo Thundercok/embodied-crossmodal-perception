@@ -200,6 +200,25 @@ class TestPillar3SignAudioFaceHaptics(unittest.TestCase):
         self.assertEqual(encode_speech_intent_haptic("stop").code_label, "STOP")
 
 
+def _studio_missing() -> str:
+    """Why the Web Cockpit runtime can't start here, or "" when it can.
+
+    StudioRuntime loads YOLO, OpenCV and the local model weights (weights/ is not in git),
+    so this test runs only on a machine set up for the studio, not on CI.
+    """
+    import importlib.util
+    from pathlib import Path
+
+    for mod in ("fastapi", "httpx", "cv2", "ultralytics"):
+        if importlib.util.find_spec(mod) is None:
+            return f"{mod} not installed"
+    weights = Path(__file__).resolve().parent.parent / "weights" / "yolo11n.pt"
+    if not weights.is_file():
+        return f"{weights.relative_to(weights.parents[1])} not present"
+    return ""
+
+
+@unittest.skipIf(_studio_missing(), _studio_missing() or "studio runtime available")
 class TestStudioScenarioAndRoutes(unittest.TestCase):
     def test_scenario_bundle_covers_all_four_phases_and_routes(self) -> None:
         from fastapi.testclient import TestClient
