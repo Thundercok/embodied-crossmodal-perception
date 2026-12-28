@@ -37,6 +37,7 @@ class HazardKinematics:
     ttc_s: Optional[float]      # Seconds until impact; None if stationary/receding
     direction: DirectionZone
     is_imminent: bool
+    frame_saturated: bool = False  # Box spans the full frame width: distance is only an upper bound
 
 
 def classify_bearing(center_x_norm: float) -> DirectionZone:
@@ -59,7 +60,12 @@ def check_camera_occlusion(
     Args:
         luma_mean: Mean grayscale intensity in [0, 255].
         luma_std: Spatial standard deviation of grayscale intensity in [0, 255].
+    Raises:
+        ValueError: a non-finite reading (e.g. the NaN mean of an empty frame), which
+            would otherwise compare False everywhere and report the lens as clear.
     """
+    if not (math.isfinite(luma_mean) and math.isfinite(luma_std)):
+        raise ValueError(f"Non-finite luma statistics: mean={luma_mean!r}, std={luma_std!r}")
     if luma_mean <= max_dark_mean and luma_std <= min_texture_std * 1.5:
         return True
     if luma_std <= min_texture_std and luma_mean < 90.0:
@@ -82,17 +88,22 @@ class ObstacleTTCEstimator:
         ttc_warn_threshold_s: float = 2.5,
         hard_proximity_m: float = 0.85,
         min_approach_mps: float = 0.18,
+        max_frame_gap_s: float = 0.5,
+        saturation_edge: float = 0.02,
     ) -> None:
         self.focal = normalized_focal_length
         self.ttc_warn_threshold_s = ttc_warn_threshold_s
         self.hard_proximity_m = hard_proximity_m
         self.min_approach_mps = min_approach_mps
+        self.max_frame_gap_s = max_frame_gap_s
+        self.saturation_edge = saturation_edge
 
         self._z_filter = OneEuroFilter(min_cutoff=0.45, beta=0.03)
         self._prev_span: Optional[float] = None
         self._prev_z: Optional[float] = None
         self._prev_time: Optional[float] = None
         self._closing_speed: float = 0.0
+        self._nominal_w: Optional[float] = None
 
     def update(
         self,
@@ -104,15 +115,36 @@ class ObstacleTTCEstimator:
         Args:
             bbox_norm: Normalized (x_min, y_min, x_max, y_max) in [0, 1].
             timestamp: Monotonic frame timestamp in seconds.
-            category: Detected obstacle class name.
+            category: Detected obstacle class name. The nominal width is locked on the
+                first frame of a track so detector class flicker (car <-> person) cannot
+                fake a range jump; call `reset()` when the caller's tracker assigns a new id.
+        Raises:
+            ValueError: non-finite coordinates/timestamp or an inverted (x2 <= x1 / y2 <= y1) box.
         """
-        x1, y1, x2, y2 = bbox_norm
+        if not all(math.isfinite(v) for v in (*bbox_norm, timestamp)):
+            raise ValueError(f"Non-finite bbox/timestamp: {bbox_norm!r} @ {timestamp!r}")
+        x1, y1, x2, y2 = (min(1.0, max(0.0, v)) for v in bbox_norm)
+        if x2 <= x1 or y2 <= y1:
+            raise ValueError(f"Inverted or empty bbox after clipping to [0, 1]: {bbox_norm!r}")
+
+        # Stale or non-monotonic frame: drop derivative history instead of dividing by a
+        # clamped 1 ms dt (which turns a 0.3 s reorder into a ~5 m/s phantom approach).
+        if self._prev_time is not None and (
+            timestamp <= self._prev_time or timestamp - self._prev_time > self.max_frame_gap_s
+        ):
+            nominal_w_keep = self._nominal_w
+            self.reset()
+            self._nominal_w = nominal_w_keep
+
         width = max(1e-3, x2 - x1)
         height = max(1e-3, y2 - y1)
         span = math.hypot(width, height)
         center_x = 0.5 * (x1 + x2)
+        frame_saturated = x1 <= self.saturation_edge and x2 >= 1.0 - self.saturation_edge
 
-        nominal_w = NOMINAL_CLASS_WIDTH_M.get(category, NOMINAL_CLASS_WIDTH_M["obstacle"])
+        if self._nominal_w is None:
+            self._nominal_w = NOMINAL_CLASS_WIDTH_M.get(category, NOMINAL_CLASS_WIDTH_M["obstacle"])
+        nominal_w = self._nominal_w
         raw_z = (self.focal * nominal_w) / width
         clamped_z = min(12.0, max(0.20, raw_z))
         z_m = self._z_filter.filter(clamped_z, timestamp)
@@ -134,8 +166,10 @@ class ObstacleTTCEstimator:
         if self._closing_speed >= self.min_approach_mps:
             ttc_s = z_m / self._closing_speed
 
-        is_imminent = (z_m <= self.hard_proximity_m) or (
-            ttc_s is not None and ttc_s <= self.ttc_warn_threshold_s
+        is_imminent = (
+            frame_saturated  # object wider than the field of view: true range < reported Z
+            or (z_m <= self.hard_proximity_m)
+            or (ttc_s is not None and ttc_s <= self.ttc_warn_threshold_s)
         )
 
         return HazardKinematics(
@@ -145,6 +179,7 @@ class ObstacleTTCEstimator:
             ttc_s=round(ttc_s, 3) if ttc_s is not None else None,
             direction=classify_bearing(center_x),
             is_imminent=is_imminent,
+            frame_saturated=frame_saturated,
         )
 
     def reset(self) -> None:
@@ -153,3 +188,4 @@ class ObstacleTTCEstimator:
         self._prev_z = None
         self._prev_time = None
         self._closing_speed = 0.0
+        self._nominal_w = None

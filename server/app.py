@@ -6,7 +6,7 @@ YOLO + ML Kit primitives need higher-level semantic synthesis in concise Vietnam
 """
 
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from ecp.profiles import ImpairmentProfile, MobilityState
 
@@ -44,18 +44,33 @@ def build_vietnamese_system_prompt(profile: ImpairmentProfile, mobility: Mobilit
 
 
 def validate_scene_request(req: SceneQueryRequest) -> Optional[str]:
-    """Enforces explicit user consent before transmitting any camera frame off-device."""
-    if not req.user_consented_frame_upload:
-        return "Từ chối gửi ảnh lên máy chủ: chưa có xác nhận đồng ý lưu/truyền hình ảnh từ người dùng."
+    """
+    Enforces explicit user consent before transmitting any camera frame off-device.
+    Checks run in the same order as `scene_request_error` (empty question first), so
+    both functions report the same problem for the same request.
+    """
     if not req.question_vi.strip():
         return "Câu hỏi trống."
+    if not req.user_consented_frame_upload:
+        return "Từ chối gửi ảnh lên máy chủ: chưa có xác nhận đồng ý lưu/truyền hình ảnh từ người dùng."
     return None
+
+
+def scene_request_error(req: SceneQueryRequest) -> Optional[Tuple[int, str]]:
+    """
+    Maps a request problem to an HTTP status: 422 for a malformed request (empty
+    question), 403 for a missing frame-upload consent. None when the request is valid.
+    """
+    err = validate_scene_request(req)
+    if err is None:
+        return None
+    return (422, err) if not req.question_vi.strip() else (403, err)
 
 
 def create_fastapi_app():
     """Lazy FastAPI factory so core unit tests run without requiring web server dependencies."""
     from fastapi import FastAPI, HTTPException
-    from pydantic import BaseModel, Field
+    from pydantic import BaseModel, Field, StrictBool
 
     app = FastAPI(title="Embodied Cross-Modal Perception — Scene API", version="0.1.0")
 
@@ -63,7 +78,8 @@ def create_fastapi_app():
         question_vi: str = Field(..., examples=["Trước mặt tôi có gì?"])
         profile: ImpairmentProfile = ImpairmentProfile.BLIND
         mobility: MobilityState = MobilityState.STATIONARY
-        user_consented_frame_upload: bool = False
+        # Explicit opt-in: only a JSON true counts (no "yes"/"1"/1 coercion).
+        user_consented_frame_upload: StrictBool = False
         detected_objects: List[str] = Field(default_factory=list)
         ocr_snippets: List[str] = Field(default_factory=list)
 
@@ -81,9 +97,9 @@ def create_fastapi_app():
             detected_objects=payload.detected_objects,
             ocr_snippets=payload.ocr_snippets,
         )
-        err = validate_scene_request(req)
-        if err is not None:
-            raise HTTPException(status_code=403, detail=err)
+        problem = scene_request_error(req)
+        if problem is not None:
+            raise HTTPException(status_code=problem[0], detail=problem[1])
         return {
             "system_prompt_vi": build_vietnamese_system_prompt(req.profile, req.mobility),
             "on_device_Anchors": {

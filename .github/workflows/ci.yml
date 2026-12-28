@@ -8,7 +8,29 @@ on:
 
 jobs:
   verify-core:
-    name: Python Core & Evaluation Tests
+    name: Python Core & Evaluation Tests (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.11', '3.12']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install core dependencies
+        run: python3 -m pip install numpy
+
+      - name: Run deterministic unit tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+  verify-server:
+    name: Scene API endpoint tests (FastAPI)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -17,10 +39,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
-      - name: Install core dependencies
-        run: pip install numpy
+      - name: Install server extras
+        run: python3 -m pip install -e ".[server]" httpx
 
-      - name: Run deterministic unit tests
+      - name: Run all unit tests with FastAPI present (none skipped)
         run: python3 -m unittest discover -s tests -p "test_*.py" -v

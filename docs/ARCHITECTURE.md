@@ -18,7 +18,7 @@ To allow **Dev 1 (Camera, Vision, Sign & Obstacle Haptics)** and **Dev 2 (Audio,
 }
 ```
 - **`priority` tiers:**
-  - `50` (`SOS_EMERGENCY`): Immediate dispatch + caregiver notification; bypasses all cooldowns.
+  - `50` (`SOS_EMERGENCY`): Highest priority; bypasses all cooldowns (caregiver notification is not implemented).
   - `40` (`COLLISION_HAZARD`): Approaching obstacle (`ttc_s <= 2.5`), stairs/drop-off, or occluded lens while walking; preempts ongoing TTS narration.
   - `30` (`ENV_SOUND_ALERT`): YAMNet vehicle horn, siren, doorbell, or name/call detection.
   - `20` (`SCENE_AND_OCR`): Signage text (filtered for blur/confidence abstention), cloud VLM scene summary, or familiar-face match.
@@ -46,6 +46,8 @@ To allow **Dev 1 (Camera, Vision, Sign & Obstacle Haptics)** and **Dev 2 (Audio,
 | 3D RANSAC Corridor & TTC | `ecp/vision/corridor3d.py`, `ecp/vision/ttc.py` | `vision.hazard.Corridor3dEstimator` |
 | 62-D MediaPipe Sign Spotter | `ecp/sign/hand_features.py`, `ecp/sign/temporal_spotter.py` | `vision.sign.TemporalSignSpotter` |
 | Kalman Belief & VoI Scheduler | `ecp/arbitration/kalman_belief.py`, `ecp/arbitration/voi_scheduler.py` | `arbitration.VoIChannelScheduler` |
+| Sensor Governor & Voice Intent | `ecp/arbitration/governor.py`, `ecp/arbitration/intent.py` | `arbitration.SensorGovernor` |
+| Preemptive Gate & Deferred Queue | `ecp/arbitration/arbiter.py` | `arbitration.AlertArbiter` |
 | Live YAMNet & Personal Sound | `ecp/audio/sound_radar.py` | `audio.SoundRadarEngine` |
 | Selective OCR & Face Registry | `ecp/ocr/vietnamese_ocr.py`, `ecp/vision/face_registry.py` | `vision.ocr` / `vision.face` |
 | Spatial & Dialogue Haptic Codec | `ecp/haptics/tactile_codec.py` | `haptics.TactileCodec` |

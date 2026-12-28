@@ -13,8 +13,8 @@
 
 ---
 
-> **Development Status: Active — ECP v0.2 (3D Corridor, Kalman-VoI & Real-Sensor FastAPI Studio).**
-> The Python reference core (`ecp/`), reproducible benchmark suite (`scripts/run_benchmarks.py`), and live FastAPI Web Cockpit (`server/studio.py` with YOLO11n, Depth-Anything-V2-Small MPS, MediaPipe 21-joint Hands + 478-pt Face, live YAMNet mic, and Apple ANE `vi-VT` OCR) are implemented and verified. The native Android client (`android/`, Kotlin + Jetpack Compose + CameraX + LiteRT) is ready for Sprint 1 porting.
+> **Development Status: Active — ECP v0.3 (3D Corridor, Kalman-VoI, Local AI Systems & Real-Sensor FastAPI Studio).**
+> The Python reference core (`ecp/`, including `SensorGovernor`, `normalize_intent`, deferred-queue eviction, and maximum-matching evaluation, covered by 175 unit tests—12 skipped when `httpx` is absent), reproducible benchmark suite (`scripts/run_benchmarks.py`), and live FastAPI Web Cockpit (`server/studio.py` with YOLO11n, Depth-Anything-V2-Small MPS, MediaPipe 21-joint Hands + 478-pt Face, live YAMNet mic, and Apple ANE `vi-VT` OCR) are implemented and verified. The native Android client (`android/`, Kotlin + Jetpack Compose + CameraX + LiteRT) is ready for Sprint 1 porting.
 >
 > *Lineage:* Evolved from our desktop hands-free intent inference work (`GestureFlow`), frozen at git tag `gestureflow-macos-final` and preserved under [`archive/gestureflow_macos_202612/`](archive/gestureflow_macos_202612/).
 
@@ -38,8 +38,8 @@ Dedicated assistive wearables (e.g., smart glasses) remain cost-prohibitive in d
 ### Hard Operational Constraints
 1. **Hands-free & White-Cane Complementary:** On-device obstacle and stair warnings run locally with bounded latency and explicitly **complement** (never replace) a physical white cane.
 2. **Torso-Sway & Mis-Touch Resilience:** Must filter walking camera oscillation, detect lens occlusion by clothing/hands, lock accidental screen touches while walking, and suppress repetitive obstacle chatter.
-3. **Thermal & Battery Envelope:** Cascaded sensor scheduling avoids burning 30 FPS across YOLO, ML Kit, MediaPipe, and YAMNet simultaneously.
-4. **Strict Biometric Consent:** Faces, raw images, and raw voice audio are **never** stored or uploaded without explicit prior opt-in consent. Diagnostic telemetry uses a 0-pixel, 0-audio structural ring buffer.
+3. **Thermal & Battery Envelope (target):** Cascaded sensor scheduling should avoid burning 30 FPS across YOLO, ML Kit, MediaPipe, and YAMNet simultaneously. The stateless lookup (`recommended_sensor_schedule`) picks a camera FPS from profile, mobility state, and voice intent; `SensorGovernor` (`ecp/arbitration/governor.py`) wraps it with dwell-time hysteresis and battery/thermal throttling. Both are unit-tested on synthetic inputs only; there is no IMU or luma input yet and nothing has been measured on a phone.
+4. **Strict Biometric Consent:** Faces, raw images, and raw voice audio are **never** stored or uploaded without explicit prior opt-in consent. Diagnostic telemetry goes through a ring buffer that refuses known raw-media keys and binary blobs unless consent is set (a guard, not a schema: it cannot detect pixels stored under arbitrary numeric fields).
 
 ---
 
@@ -48,7 +48,7 @@ Dedicated assistive wearables (e.g., smart glasses) remain cost-prohibitive in d
 ```mermaid
 flowchart TD
     Sensors["Chest Smartphone Sensors<br/>(CameraX, Bluetooth Mic, IMU, Hardware Buttons)"]
-    Sensors --> Gate["3-Tier Cascaded Power Scheduler<br/>(IMU + Luma Wake-Up)"]
+    Sensors --> Gate["3-Tier Sensor Scheduler + Governor<br/>(profile + mobility + voice intent, dwell + battery/thermal; IMU/luma wake-up planned)"]
 
     Gate --> Vision["Dev 1: On-Device Vision & Sign<br/>(YOLO-Nano / LiteRT, ML Kit OCR, MobileFaceNet, MediaPipe 21-Joint)"]
     Gate --> Audio["Dev 2: On-Device Audio & Speech<br/>(YAMNet Env Sound, vi-VN ASR)"]
@@ -58,7 +58,7 @@ flowchart TD
     Math --> Fusion
 
     Fusion --> Arbiter["Preemptive Priority Alert Arbiter<br/>(SOS > Collision TTC > Env Sound > Scene/OCR > Chat)"]
-    Vision -. "Opt-in Cloud Fallback" .-> VLM["FastAPI Vietnamese VLM Gateway"]
+    Vision -. "Opt-in Cloud Fallback" .-> VLM["FastAPI Vietnamese VLM Gateway (planned; prompt-preview stub today)"]
     VLM --> Arbiter
 
     Arbiter --> Out["Profile-Safe Sensory Routing<br/>(vi-VN TTS | High-Contrast Captions | 3D Avatar | Haptic Codes)"]
@@ -69,11 +69,11 @@ flowchart TD
 1. **Monocular Time-to-Collision (TTC) via Optical Divergence (`ecp/vision/ttc.py`):**
    Rather than alerting on raw 2D bounding-box area (which causes continuous false alarms on stationary walls or parked vehicles), ECP fuses 1€-smoothed projective range $Z$ with radial optical expansion $\operatorname{div}\mathbf{v} = -\dot{Z}/Z$ to trigger warnings only on **imminent closing trajectories** ($\text{TTC} \le 2.5\text{s}$) or hard proximity breaches.
 2. **56-D Canonical Invariant Sign Representation (`ecp/sign/hand_features.py`):**
-   Normalizes MediaPipe's 21 hand landmarks for translation, palm-scale, in-plane rotation, and left/right handedness, guarded by a 25%-extended upper-head proximity gate so scratching the head or adjusting glasses does not misfire as sign language.
+   Normalizes MediaPipe's 21 hand landmarks for translation, palm-scale, in-plane rotation, and left/right handedness (taken from MediaPipe's handedness label when supplied, so palm-in and palm-out stay distinct; otherwise inferred geometrically, which merges them), guarded by a 25%-extended upper-head proximity gate so scratching the head or adjusting glasses does not misfire as sign language.
 3. **$O(1)$ Bayesian Context Fusion & Preemptive Alert Arbiter (`ecp/arbitration/`):**
-   Combines raw detector posteriors with `(ImpairmentProfile, MobilityState)` priors in microseconds, enforces per-zone anti-repeat cooldowns (with acute TTC-halving breakthrough), preempts ongoing OCR narration when a collision hazard appears, and guarantees profile-valid output channels.
+   Combines raw detector posteriors with `(ImpairmentProfile, MobilityState)` priors in a single pass over at most six tasks (not benchmarked), enforces per-zone anti-repeat cooldowns (with acute TTC-halving breakthrough), preempts ongoing OCR narration when a collision hazard appears, and guarantees profile-valid output channels. Voice requests reach the scheduler through `normalize_intent` (`ecp/arbitration/intent.py`), a fixed English/Vietnamese keyword table (with or without diacritics) for the four interactive intents; it is not a trained NLU model and has not been tested on real ASR transcripts.
 4. **0-Pixel Privacy-Safe Flight Recorder & Event Evaluator (`ecp/telemetry/`, `ecp/eval/`):**
-   Buffers 4.0 seconds of structural kinematics (rejecting raw pixels, face embeddings, or audio bytes unless explicitly consented) and computes event-level **Detection Recall**, **Miss Rate**, **95% Wilson Confidence Intervals**, **Idle False-Alarm Rate**, and **p50/p95 Latency (ms)**.
+   Buffers 4.0 seconds of structural kinematics (refusing known raw-media keys and binary values unless explicitly consented) and computes event-level **Detection Recall** (triggers matched one-to-one to same-category windows as a maximum matching), **Miss Rate**, **95% Wilson Confidence Intervals**, **Idle False-Alarm Rate**, and **p50/p95 Latency (ms)**.
 
 ---
 
@@ -86,17 +86,17 @@ embodied-crossmodal-perception/
 │   ├── kinematics/one_euro.py   # Speed-adaptive 1€ anti-shake filter
 │   ├── vision/ttc.py            # Optical divergence Time-to-Collision & lens occlusion check
 │   ├── sign/hand_features.py    # 56-D invariant MediaPipe hand features & face-proximity gate
-│   ├── arbitration/             # Bayesian context fusion, 3-tier power schedule & AlertArbiter
+│   ├── arbitration/             # Bayesian context fusion, 3-tier power schedule, voice-intent keywords & AlertArbiter
 │   ├── telemetry/ring_buffer.py # 0-pixel / 0-audio consent-enforcing 4s flight recorder
 │   └── eval/metrics.py          # Recall, miss rate, Wilson CI, idle FA/min & p50/p95 latency
 ├── server/
 │   └── app.py                   # FastAPI Vietnamese scene-description gateway (consent-gated)
 ├── android/
-│   └── README.md                # Native Kotlin / Jetpack Compose / CameraX module & sprint plan
+│   └── README.md                # Android sprint plan only (no Kotlin code yet)
 ├── docs/
 │   └── ARCHITECTURE.md          # Dev 1 <-> Dev 2 interface specification & sprint breakdown
 ├── tests/
-│   └── test_ecp_core.py         # Deterministic unit tests for all mathematical & routing invariants
+│   └── test_*.py                # 161 deterministic unit tests on synthetic inputs (no field data)
 └── archive/
     └── gestureflow_macos_202612/# Frozen macOS Swift/CoreML GestureFlow milestone for reference
 ```
@@ -121,6 +121,8 @@ Launch the ECP v0.2 Real-Sensor FastAPI Studio (`http://127.0.0.1:8000`):
 
 ```bash
 .venv/bin/python -m server.studio
+# Or run the Phase 1 Scene API stub + endpoint tests:
+# pip install -e ".[server,dev]" httpx && uvicorn server.app:create_fastapi_app --factory --reload --port 8000
 ```
 
 See [`docs/MEETING_PLAYBOOK.md`](docs/MEETING_PLAYBOOK.md) for the 3-minute meeting demo script and [`docs/QVIC_2027_APPLICATION_DRAFT.md`](docs/QVIC_2027_APPLICATION_DRAFT.md) for the QVIC 2027 Local-AI application brief.
