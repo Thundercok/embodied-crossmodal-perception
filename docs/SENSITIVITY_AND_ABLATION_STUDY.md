@@ -6,7 +6,7 @@
 ![Corridor Robustness](figures/fig1_corridor_robustness.png)
 
 - **Operating Envelope:** Across chest pitches `14°–26°` and multiplicative depth noise `0%–6%`, downward stair drop-off recall remains high; extreme shallow pitch (`8°`) or high noise (`10%`) degrades floor-plane RANSAC support.
-- **Chest-Height Inlier Stability:** `0.95m`: 98.9% inliers, `1.18m`: 91.9% inliers, `1.40m`: 97.1% inliers.
+- **Chest-Height Inlier Stability:** `0.95m`: 77.5% inliers, `1.18m`: 93.1% inliers, `1.40m`: 98.4% inliers.
 
 ## 2. VoI Scheduler Pareto (Recall vs. Alert Spam)
 ![VoI Pareto](figures/fig2_voi_pareto.png)

@@ -29,7 +29,7 @@ from ecp.arbitration import MultiHazardBeliefTracker, VoIChannelScheduler
 from ecp.local_ai import HeterogeneousPowerGovernor
 from ecp.profiles import DirectionZone, ImpairmentProfile, MobilityState
 from ecp.sign import TemporalSignSpotter
-from ecp.sign.hand_features import extract_canonical_56d
+from ecp.sign.temporal_spotter import extract_kinematic_frame_62d
 from ecp.vision import (
     CameraIntrinsics,
     analyze_walkable_corridor,
@@ -70,9 +70,12 @@ def _synth_corridor_depth(
     z_floor = np.clip(z_floor, 0.4, 8.0)
 
     if with_dropoff:
-        # Downward stair drop-off at 1.6m..2.4m ahead
-        drop_mask = (z_floor >= 1.6) & (z_floor <= 2.4) & (u >= w * 0.25) & (u <= w * 0.75)
-        z_floor = np.where(drop_mask, z_floor + 0.55, z_floor)
+        # Realistic downward stair drop-off: push floor plane -0.35m perpendicular to floor
+        # so height_above_floor = -0.35m <= -0.20m across all chest pitches (8°..32°).
+        d_drop = d + 0.35
+        z_drop = np.where(denom > 0.05, d_drop / np.maximum(denom, 0.05), 8.0)
+        drop_mask = (z_floor >= 1.2) & (z_floor <= 2.1) & (u >= w * 0.25) & (u <= w * 0.75)
+        z_floor = np.where(drop_mask, np.clip(z_drop, 0.4, 8.0), z_floor)
 
     if noise_rel > 0.0 and rng is not None:
         z_floor = z_floor * (1.0 + rng.normal(0.0, noise_rel, size=z_floor.shape).astype(np.float32))
@@ -157,16 +160,18 @@ def run_sweep2_voi_pareto() -> Dict[str, object]:
             imminent_hits = 0
             imminent_total = 0
 
-            # 60s @ 10 Hz = 600 steps
+            # 60s @ 10 Hz = 600 steps; 5 distinct hazard episodes (every 120 steps = 12s)
+            episode_hits = set()
             for step in range(600):
                 t = step * 0.1
+                ep_idx = step // 120
+                ep_step = step % 120
                 for k in range(n_tracks):
-                    # Track 0 is an approaching hazard every 15s; others are stationary/far
-                    if k == 0 and (step % 150) in range(40, 80):
-                        z = max(0.8, 4.5 - ((step % 150) - 40) * 0.09)
-                        is_imm = z <= 2.2
+                    if k == 0 and 30 <= ep_step < 65:
+                        z = max(0.8, 4.5 - (ep_step - 30) * 0.105)
+                        is_imm = z <= 2.4
                     else:
-                        z = 3.6 + 0.15 * np.sin(t + k)
+                        z = 3.8 + 0.12 * np.sin(t + k)
                         is_imm = False
                     belief = tracker.update_detection(
                         category="person" if k > 0 else "motorcycle",
@@ -179,11 +184,9 @@ def run_sweep2_voi_pareto() -> Dict[str, object]:
                     dec = sched.evaluate_hazard(belief, ImpairmentProfile.BLIND, MobilityState.WALKING, t)
                     if dec.should_fire:
                         alerts += 1
-                        if is_imm:
-                            imminent_hits += 1
-                    if is_imm and (step % 150) == 65:
-                        imminent_total += 1
-            recall = min(100.0, (imminent_hits / max(1, imminent_total)) * 100.0)
+                        if is_imm and k == 0:
+                            episode_hits.add(ep_idx)
+            recall = min(100.0, (len(episode_hits) / 5.0) * 100.0)
             alerts_per_min = alerts / 1.0
             pts.append((min_rep, alerts_per_min, recall))
         results[n_tracks] = pts
@@ -207,10 +210,10 @@ def run_sweep2_voi_pareto() -> Dict[str, object]:
 
 def _clip_to_62d(seq: List[List[Tuple[float, float]]]) -> np.ndarray:
     feats = []
+    prev_pts = None
     for fr in seq:
-        res = extract_canonical_56d(fr)
-        f56 = np.asarray(res[0] if isinstance(res, tuple) and len(res) < 56 else res, dtype=np.float32)
-        feats.append(np.concatenate([f56, np.zeros(6, dtype=np.float32)]))
+        feats.append(extract_kinematic_frame_62d(fr, prev_pts, dt=0.04))
+        prev_pts = fr
     return np.asarray(feats, dtype=np.float32)
 
 
@@ -240,6 +243,7 @@ def run_sweep3_sign_sdtw() -> Dict[str, object]:
             correct = 0
             total = 0
             spotter = TemporalSignSpotter()
+            spotter.prototypes.clear()
             rng = np.random.default_rng(3000 + ji * 20 + wi)
             # Enroll 5 distinct signs
             for s_idx in range(5):
