@@ -377,12 +377,12 @@ def main() -> int:
     md.append("")
     md.append(f"- **Local Intent Router:** Độ chính xác phân loại ý định `{b4['router_acc']}`, từ chối nhiễu vô nghĩa (`abstained={b4['router_abstain_gibberish']}`), độ trễ `p50={b4['router_p50_p95'][0]} ms`.")
     md.append("")
-    md.append("| Hồ sơ & Trạng thái | Công suất ECP (mW) | So với 30 FPS Always-On (2380 mW) | Thời lượng pin ước tính (19.25 Wh) |")
-    md.append("|:---|---:|---:|---:|")
+    md.append("| Hồ sơ & Trạng thái | Công suất cụm AI/NPU (mW) | Giảm tải AI so với 30 FPS Always-On (2380 mW) |")
+    md.append("|:---|---:|---:|")
     for label, rep in b4["power_profiles"]:
-        md.append(f"| {label} | {rep.total_power_mw} mW | Tiết kiệm **{rep.power_saved_pct}%** | ~{rep.estimated_battery_hours} giờ |")
+        md.append(f"| {label} | {rep.total_power_mw} mW | Tiết kiệm **{rep.power_saved_pct}%** |")
     md.append("")
-    md.append("*Ghi chú: Số liệu Cloud/Local VLM phụ thuộc mạng và kích thước mô hình ngôn ngữ; toàn bộ các hàng Offline phía trên được đo trực tiếp bằng `scripts/run_benchmarks.py`.*")
+    md.append("*Ghi chú: Số liệu công suất chỉ tính riêng cụm mô hình AI/cảm biến (chưa bao gồm màn hình & nền Android OS). Số liệu Cloud/Local VLM phụ thuộc mạng và kích thước mô hình.*")
 
     OUT_DOC.write_text("\n".join(md) + "\n", encoding="utf-8")
     print(f"Wrote {OUT_DOC}")

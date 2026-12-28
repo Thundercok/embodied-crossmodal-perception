@@ -31,26 +31,26 @@
 
 | Thành phần | Runtime | Dung lượng | p50 (ms) | p95 (ms) |
 |:---|:---|:---|---:|---:|
-| Gait Blur + Luma Occlusion Gate | Offline (CPU NumPy) | 0 MB | 0.71 | 0.76 |
-| 3D RANSAC Corridor + Polar Radar | Offline (CPU NumPy) | 0 MB | 1.11 | 1.19 |
-| Kalman Belief + VoI + Tactile Codec | Offline (CPU NumPy) | 0 MB | 0.03 | 0.05 |
-| 62-D Temporal Sign Spotter (sDTW) | Offline (CPU NumPy) | 0 MB | 0.04 | 0.12 |
-| YAMNet Acoustic Radar (521 lớp) | Offline (LiteRT XNNPACK) | 3.9 MB | 3.56 | 4.14 |
-| YOLO11n Object Detection (80 lớp) | Offline (PyTorch/LiteRT) | 5.4 MB | 20.56 | 23.26 |
-| Depth-Anything-V2-Small (196x252) | Offline (MPS fp16) | ~99 MB | 16.92 | 18.16 |
-| Apple Vision Vietnamese OCR (vi-VT) | On-Device OCR (Apex Burst) | OS Built-in | 45.49 | 50.2 |
-| Local Intent Router + Spatial Memory | Kryo CPU Neuro-Symbolic | 0 MB | 0.03 | 0.04 |
+| Gait Blur + Luma Occlusion Gate | Offline (CPU NumPy) | 0 MB | 0.81 | 0.9 |
+| 3D RANSAC Corridor + Polar Radar | Offline (CPU NumPy) | 0 MB | 1.43 | 2.34 |
+| Kalman Belief + VoI + Tactile Codec | Offline (CPU NumPy) | 0 MB | 0.04 | 0.07 |
+| 62-D Temporal Sign Spotter (sDTW) | Offline (CPU NumPy) | 0 MB | 0.06 | 0.14 |
+| YAMNet Acoustic Radar (521 lớp) | Offline (LiteRT XNNPACK) | 3.9 MB | 3.7 | 4.09 |
+| YOLO11n Object Detection (80 lớp) | Offline (PyTorch/LiteRT) | 5.4 MB | 20.54 | 22.17 |
+| Depth-Anything-V2-Small (196x252) | Offline (MPS fp16) | ~99 MB | 16.15 | 20.16 |
+| Apple Vision Vietnamese OCR (vi-VT) | On-Device OCR (Apex Burst) | OS Built-in | 61.6 | 69.17 |
+| Local Intent Router + Spatial Memory | Kryo CPU Neuro-Symbolic | 0 MB | 0.04 | 0.09 |
 | FastAPI Scene Q&A (`/api/ask` + Local/Cloud VLM) | Server / Cloud Fallback | — | ~800–1500* | — |
 
 ## 5. Thực nghiệm 4 — Local Intent Router & Sub-Watt Heterogeneous Power Governor
 
-- **Local Intent Router:** Độ chính xác phân loại ý định `7/7`, từ chối nhiễu vô nghĩa (`abstained=True`), độ trễ `p50=0.03 ms`.
+- **Local Intent Router:** Độ chính xác phân loại ý định `7/7`, từ chối nhiễu vô nghĩa (`abstained=True`), độ trễ `p50=0.04 ms`.
 
-| Hồ sơ & Trạng thái | Công suất ECP (mW) | So với 30 FPS Always-On (2380 mW) | Thời lượng pin ước tính (19.25 Wh) |
-|:---|---:|---:|---:|
-| Khiếm thị (`blind`, đi bộ) | 325.5 mW | Tiết kiệm **86.3%** | ~59.1 giờ |
-| Điếc & Câm (`deaf_mute`, hội thoại) | 155.4 mW | Tiết kiệm **93.5%** | ~123.9 giờ |
-| Khiếm thính (`deaf`, đi bộ) | 12.0 mW | Tiết kiệm **99.5%** | ~1604.2 giờ |
-| Mù & Điếc (`blind_deaf`, đi bộ) | 325.5 mW | Tiết kiệm **86.3%** | ~59.1 giờ |
+| Hồ sơ & Trạng thái | Công suất cụm AI/NPU (mW) | Giảm tải AI so với 30 FPS Always-On (2380 mW) |
+|:---|---:|---:|
+| Khiếm thị (`blind`, đi bộ) | 325.5 mW | Tiết kiệm **86.3%** |
+| Điếc & Câm (`deaf_mute`, hội thoại) | 155.4 mW | Tiết kiệm **93.5%** |
+| Khiếm thính (`deaf`, đi bộ) | 12.0 mW | Tiết kiệm **99.5%** |
+| Mù & Điếc (`blind_deaf`, đi bộ) | 325.5 mW | Tiết kiệm **86.3%** |
 
-*Ghi chú: Số liệu Cloud/Local VLM phụ thuộc mạng và kích thước mô hình ngôn ngữ; toàn bộ các hàng Offline phía trên được đo trực tiếp bằng `scripts/run_benchmarks.py`.*
+*Ghi chú: Số liệu công suất chỉ tính riêng cụm mô hình AI/cảm biến (chưa bao gồm màn hình & nền Android OS). Số liệu Cloud/Local VLM phụ thuộc mạng và kích thước mô hình.*
