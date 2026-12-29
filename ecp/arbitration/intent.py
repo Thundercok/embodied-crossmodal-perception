@@ -22,7 +22,7 @@ import re
 import unicodedata
 from typing import Dict, Iterable, List, Optional, Tuple
 
-_INTENT_ORDER: Tuple[str, ...] = ("read_text", "describe_scene", "who_is_ahead", "sign_translate")
+_INTENT_ORDER: Tuple[str, ...] = ("read_text", "describe_scene", "who_is_ahead")
 INTERACTIVE_VOICE_INTENTS = frozenset(_INTENT_ORDER)
 
 # Vietnamese phrases are written with diacritics; their folded forms are derived below.
@@ -68,16 +68,6 @@ _VI_PHRASES: Dict[str, Tuple[str, ...]] = {
         "trước mặt có ai",
         "phía trước có ai",
     ),
-    "sign_translate": (
-        "thủ ngữ",
-        "dịch thủ ngữ",
-        "ngôn ngữ ký hiệu",
-        "ngôn ngữ kí hiệu",
-        "dịch ký hiệu",
-        "dịch kí hiệu",
-        "dịch ngôn ngữ ký hiệu",
-        "dịch ngôn ngữ kí hiệu",
-    ),
 }
 
 # English phrases, written already folded (lower-case ASCII, apostrophes removed).
@@ -119,13 +109,6 @@ _EN_PHRASES: Dict[str, Tuple[str, ...]] = {
         "who is that",
         "whos that",
         "who is it",
-    ),
-    "sign_translate": (
-        "sign language",
-        "translate sign language",
-        "translate signing",
-        "translate the signing",
-        "interpret sign language",
     ),
 }
 

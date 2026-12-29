@@ -5,7 +5,7 @@ Adapts `ContextIntentFusion.swift` from desktop accessibility roles to embodied
 chest-mounted mobility states and sensory impairment profiles:
     P(Task | X, Profile, Mobility) = normalize( P(Task | X) * pi(Task | Profile, Mobility) )
 
-Also implements 3-tier power gating so YOLO, OCR, and MediaPipe Hands do not run
+Also implements 3-tier power gating so YOLO, OCR, and face matching do not run
 concurrently at 30 FPS when unneeded, preserving smartphone battery and thermals.
 """
 
@@ -15,7 +15,7 @@ from typing import Dict, Mapping, Tuple
 from ecp.arbitration.intent import INTERACTIVE_VOICE_INTENTS, normalize_intent
 from ecp.profiles import ImpairmentProfile, MobilityState
 
-PERCEPTION_TASKS = ("idle", "obstacle", "ocr_text", "familiar_face", "sign_language", "env_sound")
+PERCEPTION_TASKS = ("idle", "obstacle", "ocr_text", "familiar_face", "env_sound")
 
 
 def context_priors(
@@ -36,11 +36,6 @@ def context_priors(
         ImpairmentProfile.DEAF_MUTE,
         ImpairmentProfile.BLIND_DEAF,
     )
-    uses_sign = profile in (
-        ImpairmentProfile.DEAF,
-        ImpairmentProfile.MUTE,
-        ImpairmentProfile.DEAF_MUTE,
-    )
 
     if has_vision_loss:
         priors["obstacle"] *= 1.40
@@ -56,20 +51,13 @@ def context_priors(
     else:
         priors["env_sound"] *= 0.50
 
-    if uses_sign:
-        priors["sign_language"] *= 1.35
-    else:
-        priors["sign_language"] *= 0.30
-
     # 2. Embodied Mobility Modifiers (from IMU step cadence)
     if mobility == MobilityState.WALKING:
         priors["obstacle"] *= 1.50
         priors["env_sound"] *= 1.25
-        # Suppress accidental arm-swing sign detections & blurry walking OCR
-        priors["sign_language"] *= 0.25
+        # Suppress blurry walking OCR
         priors["ocr_text"] *= 0.40
     elif mobility == MobilityState.CONVERSING:
-        priors["sign_language"] *= 1.40
         priors["familiar_face"] *= 1.25
         priors["obstacle"] *= 0.60
 
@@ -131,15 +119,8 @@ def recommended_sensor_schedule(
     if has_vision_loss and mobility == MobilityState.WALKING:
         return ("tier2_navigation", 15)
 
-    if mobility == MobilityState.CONVERSING and profile in (
-        ImpairmentProfile.DEAF,
-        ImpairmentProfile.MUTE,
-        ImpairmentProfile.DEAF_MUTE,
-    ):
-        return ("tier2_sign_tracking", 20)
-
     if has_vision_loss:
         return ("tier1_standby_watch", 5)
 
-    # Deaf-only walking/idle needs YAMNet audio monitoring, not continuous 30 FPS camera burn
+    # Sighted profiles need YAMNet audio monitoring, not continuous 30 FPS camera burn
     return ("tier0_audio_imu_only", 0)

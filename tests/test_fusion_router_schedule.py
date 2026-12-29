@@ -23,13 +23,13 @@ from ecp.profiles import (
 
 P = ImpairmentProfile
 M = MobilityState
-INTERACTIVE = ("read_text", "describe_scene", "who_is_ahead", "sign_translate")
+INTERACTIVE = ("read_text", "describe_scene", "who_is_ahead")
 
 
 class TestFusePosteriors(unittest.TestCase):
     def test_every_profile_and_mobility_normalizes(self) -> None:
-        raw = {"idle": 0.2, "obstacle": 0.2, "ocr_text": 0.2, "familiar_face": 0.1,
-               "sign_language": 0.2, "env_sound": 0.1}
+        raw = {"idle": 0.4, "obstacle": 0.2, "ocr_text": 0.2, "familiar_face": 0.1,
+               "env_sound": 0.1}
         for prof, mob in itertools.product(P, M):
             fused = fuse_posteriors(raw, prof, mob)
             self.assertEqual(set(fused), set(raw))
@@ -53,11 +53,11 @@ class TestFusePosteriors(unittest.TestCase):
         self.assertAlmostEqual(fused["idle"], 1.0)
 
     def test_ambiguous_tie_is_broken_only_by_context(self) -> None:
-        tie = {"obstacle": 0.5, "sign_language": 0.5}
+        tie = {"obstacle": 0.5, "familiar_face": 0.5}
         walking_blind = fuse_posteriors(tie, P.BLIND, M.WALKING)
         conversing_deaf = fuse_posteriors(tie, P.DEAF, M.CONVERSING)
-        self.assertGreater(walking_blind["obstacle"], walking_blind["sign_language"])
-        self.assertGreater(conversing_deaf["sign_language"], conversing_deaf["obstacle"])
+        self.assertGreater(walking_blind["obstacle"], walking_blind["familiar_face"])
+        self.assertGreater(conversing_deaf["familiar_face"], conversing_deaf["obstacle"])
 
     def test_tie_with_neutral_context_stays_tied(self) -> None:
         fused = fuse_posteriors({"idle": 0.3, "familiar_face": 0.3}, P.DEAF, M.STATIONARY)
@@ -96,9 +96,9 @@ class TestVoiceIntentScheduler(unittest.TestCase):
             (P.BLIND_DEAF, M.WALKING): ("tier2_navigation", 15),
             (P.BLIND, M.STATIONARY): ("tier1_standby_watch", 5),
             (P.BLIND, M.CONVERSING): ("tier1_standby_watch", 5),
-            (P.DEAF, M.CONVERSING): ("tier2_sign_tracking", 20),
-            (P.MUTE, M.CONVERSING): ("tier2_sign_tracking", 20),
-            (P.DEAF_MUTE, M.CONVERSING): ("tier2_sign_tracking", 20),
+            (P.DEAF, M.CONVERSING): ("tier0_audio_imu_only", 0),
+            (P.MUTE, M.CONVERSING): ("tier0_audio_imu_only", 0),
+            (P.DEAF_MUTE, M.CONVERSING): ("tier0_audio_imu_only", 0),
             (P.DEAF, M.WALKING): ("tier0_audio_imu_only", 0),
             (P.MUTE, M.STATIONARY): ("tier0_audio_imu_only", 0),
         }
@@ -141,10 +141,7 @@ class TestProfileSafeRouting(unittest.TestCase):
             for prof in (P.DEAF, P.DEAF_MUTE, P.BLIND_DEAF):
                 self.assertNotEqual(primary_modality(prof, prio), OutputModality.TTS_AUDIO)
             for prof in (P.BLIND, P.BLIND_MUTE, P.BLIND_DEAF):
-                self.assertNotIn(
-                    primary_modality(prof, prio),
-                    (OutputModality.VISUAL_CAPTION, OutputModality.SIGN_AVATAR),
-                )
+                self.assertNotEqual(primary_modality(prof, prio), OutputModality.VISUAL_CAPTION)
 
 
 if __name__ == "__main__":

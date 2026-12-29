@@ -7,7 +7,7 @@
 | Tầng xử lý | Nhiệm vụ | Chế độ chạy | Lý do kỹ thuật |
 |:---|:---|:---|:---|
 | **Tầng An toàn & Điều hướng** | Che camera, vật cản/bậc thang 3D, còi xe/chuông (YAMNet), Kalman + VoI | **100% Offline** | Độ trễ thấp & ổn định, không phụ thuộc 4G trong hầm/thang máy |
-| **Tầng Giao tiếp & Ký hiệu** | Đọc chữ nhanh (ML Kit / ANE `vi-VT`), ký hiệu tay 62-D, người quen | **100% Offline** | Bảo vệ dữ liệu sinh trắc học, không lộ ảnh khuôn mặt |
+| **Tầng Giao tiếp** | Đọc chữ nhanh (ML Kit / ANE `vi-VT`), người quen | **100% Offline** | Bảo vệ dữ liệu sinh trắc học, không lộ ảnh khuôn mặt |
 | **Tầng Hiểu sâu Ngữ cảnh** | Hỏi đáp cảnh phức tạp qua FastAPI (`/api/ask`, VLM/LLM) | **Server / Cloud Opt-In** | Chỉ gửi khi người dùng chủ động hỏi & bật cờ đồng ý |
 
 ## 2. Thực nghiệm Đối chứng 1 — Giảm Báo Rác & Bắt Bậc Thang 3D (180s đi bộ, 1.800 frame)
@@ -34,7 +34,6 @@
 | Gait Blur + Luma Occlusion Gate | Offline (CPU NumPy) | 0 MB | 0.81 | 0.9 |
 | 3D RANSAC Corridor + Polar Radar | Offline (CPU NumPy) | 0 MB | 1.43 | 2.34 |
 | Kalman Belief + VoI + Tactile Codec | Offline (CPU NumPy) | 0 MB | 0.04 | 0.07 |
-| 62-D Temporal Sign Spotter (sDTW) | Offline (CPU NumPy) | 0 MB | 0.06 | 0.14 |
 | YAMNet Acoustic Radar (521 lớp) | Offline (LiteRT XNNPACK) | 3.9 MB | 3.7 | 4.09 |
 | YOLO11n Object Detection (80 lớp) | Offline (PyTorch/LiteRT) | 5.4 MB | 20.54 | 22.17 |
 | Depth-Anything-V2-Small (196x252) | Offline (MPS fp16) | ~99 MB | 16.15 | 20.16 |
@@ -49,7 +48,7 @@
 | Hồ sơ & Trạng thái | Công suất cụm AI/NPU (mW) | Giảm tải AI so với 30 FPS Always-On (2380 mW) |
 |:---|---:|---:|
 | Khiếm thị (`blind`, đi bộ) | 325.5 mW | Tiết kiệm **86.3%** |
-| Điếc & Câm (`deaf_mute`, hội thoại) | 155.4 mW | Tiết kiệm **93.5%** |
+| Điếc & Câm (`deaf_mute`, hội thoại) | 12.0 mW | Tiết kiệm **99.5%** |
 | Khiếm thính (`deaf`, đi bộ) | 12.0 mW | Tiết kiệm **99.5%** |
 | Mù & Điếc (`blind_deaf`, đi bộ) | 325.5 mW | Tiết kiệm **86.3%** |
 

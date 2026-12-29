@@ -27,7 +27,6 @@ class OutputModality(str, Enum):
 
     TTS_AUDIO = "tts_audio"              # Đọc thành tiếng qua tai nghe / loa
     VISUAL_CAPTION = "visual_caption"    # Phụ đề chữ lớn / UI độ tương phản cao
-    SIGN_AVATAR = "sign_avatar"          # Avatar ngôn ngữ ký hiệu 3D
     HAPTIC_CODE = "haptic_code"          # Mã rung phân biệt vật cản / âm thanh / lời nói
 
 
@@ -61,11 +60,11 @@ class AlertPriority(IntEnum):
 _PROFILE_MODALITIES = {
     ImpairmentProfile.BLIND: frozenset({OutputModality.TTS_AUDIO, OutputModality.HAPTIC_CODE}),
     ImpairmentProfile.DEAF: frozenset(
-        {OutputModality.VISUAL_CAPTION, OutputModality.SIGN_AVATAR, OutputModality.HAPTIC_CODE}
+        {OutputModality.VISUAL_CAPTION, OutputModality.HAPTIC_CODE}
     ),
     ImpairmentProfile.MUTE: frozenset({OutputModality.VISUAL_CAPTION, OutputModality.TTS_AUDIO}),
     ImpairmentProfile.DEAF_MUTE: frozenset(
-        {OutputModality.VISUAL_CAPTION, OutputModality.SIGN_AVATAR, OutputModality.HAPTIC_CODE}
+        {OutputModality.VISUAL_CAPTION, OutputModality.HAPTIC_CODE}
     ),
     ImpairmentProfile.BLIND_MUTE: frozenset({OutputModality.TTS_AUDIO, OutputModality.HAPTIC_CODE}),
     ImpairmentProfile.BLIND_DEAF: frozenset({OutputModality.HAPTIC_CODE}),
@@ -102,7 +101,7 @@ def primary_modality(profile: ImpairmentProfile, priority: AlertPriority) -> Out
 class PerceptionEvent:
     """Dev 1 -> Dev 2 standardized perception payload."""
 
-    category: str                  # e.g. "obstacle", "stairs", "text", "familiar_face", "sign", "horn"
+    category: str                  # e.g. "obstacle", "stairs", "text", "familiar_face", "horn"
     direction: DirectionZone
     confidence: float              # [0.0, 1.0]
     timestamp: float               # Monotonic seconds

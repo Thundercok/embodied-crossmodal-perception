@@ -2,12 +2,11 @@
 """
 Multi-Seed Sensitivity & Ablation Study for ECP v0.3.
 
-Generates 4 publication-grade 220-DPI figures in `docs/figures/` and
+Generates 3 publication-grade 220-DPI figures in `docs/figures/` and
 writes `docs/SENSITIVITY_AND_ABLATION_STUDY.md`:
   1. fig1_corridor_robustness.png: 3D RANSAC Corridor + Drop-off Recall across pitch, chest height & noise
   2. fig2_voi_pareto.png: Kalman + VoI Scheduler Imminent-Hazard Recall vs. Alerts/min Pareto curve
-  3. fig3_sign_sdtw_robustness.png: 62-D TemporalSignSpotter accuracy across speed warp & landmark jitter
-  4. fig4_power_thermal_matrix.png: HeterogeneousPowerGovernor across 6 profiles x 3 mobility states x thermal
+  3. fig4_power_thermal_matrix.png: HeterogeneousPowerGovernor across 6 profiles x 3 mobility states x thermal
 """
 
 from __future__ import annotations
@@ -28,8 +27,6 @@ if str(ROOT) not in sys.path:
 from ecp.arbitration import MultiHazardBeliefTracker, VoIChannelScheduler
 from ecp.local_ai import HeterogeneousPowerGovernor
 from ecp.profiles import DirectionZone, ImpairmentProfile, MobilityState
-from ecp.sign import TemporalSignSpotter
-from ecp.sign.temporal_spotter import extract_kinematic_frame_62d
 from ecp.vision import (
     CameraIntrinsics,
     analyze_walkable_corridor,
@@ -208,83 +205,6 @@ def run_sweep2_voi_pareto() -> Dict[str, object]:
     return {"results": results}
 
 
-def _clip_to_62d(seq: List[List[Tuple[float, float]]]) -> np.ndarray:
-    feats = []
-    prev_pts = None
-    for fr in seq:
-        feats.append(extract_kinematic_frame_62d(fr, prev_pts, dt=0.04))
-        prev_pts = fr
-    return np.asarray(feats, dtype=np.float32)
-
-
-def _make_sign_clip(sign_idx: int, n_frames: int, jitter: float, rng: np.random.Generator) -> List[List[Tuple[float, float]]]:
-    clip: List[List[Point2D]] = []
-    for f in range(n_frames):
-        phase = f / max(1, n_frames - 1)
-        pts: List[Point2D] = []
-        for j in range(21):
-            base_x = 0.5 + 0.08 * np.cos(2 * np.pi * phase + sign_idx * 1.1 + j * 0.15)
-            base_y = 0.35 + 0.08 * np.sin(2 * np.pi * phase + sign_idx * 0.9 + j * 0.2)
-            if jitter > 0:
-                base_x += float(rng.normal(0.0, jitter))
-                base_y += float(rng.normal(0.0, jitter))
-            pts.append((float(np.clip(base_x, 0.05, 0.95)), float(np.clip(base_y, 0.05, 0.95))))
-        clip.append(pts)
-    return clip
-
-
-def run_sweep3_sign_sdtw() -> Dict[str, object]:
-    warps = [0.6, 0.8, 1.0, 1.25, 1.5]
-    jitters = [0.0, 0.01, 0.02, 0.035]
-    acc_grid = np.zeros((len(jitters), len(warps)), dtype=np.float64)
-
-    for ji, jit in enumerate(jitters):
-        for wi, warp in enumerate(warps):
-            correct = 0
-            total = 0
-            spotter = TemporalSignSpotter()
-            spotter.prototypes.clear()
-            rng = np.random.default_rng(3000 + ji * 20 + wi)
-            # Enroll 5 distinct signs
-            for s_idx in range(5):
-                c1 = _clip_to_62d(_make_sign_clip(s_idx, 18, 0.003, rng))
-                c2 = _clip_to_62d(_make_sign_clip(s_idx, 18, 0.003, rng))
-                spotter.enroll_few_shot(f"sign_{s_idx}", f"Ký hiệu {s_idx}", [c1, c2], requires_motion=True)
-
-            test_len = max(8, int(round(18 * warp)))
-            for s_idx in range(5):
-                spotter.reset()
-                seq = _make_sign_clip(s_idx, test_len, jit, rng)
-                matched_id = None
-                for f_i, hand_pts in enumerate(seq):
-                    res = spotter.push_landmarks(hand_pts, timestamp=f_i * 0.04)
-                    if res is not None:
-                        matched_id = res.sign_id
-                total += 1
-                if matched_id == f"sign_{s_idx}":
-                    correct += 1
-            acc_grid[ji, wi] = (correct / total) * 100.0
-
-    fig, ax = plt.subplots(figsize=(6.4, 3.8), dpi=220)
-    im = ax.imshow(acc_grid, cmap="YlGn", vmin=0, vmax=100, aspect="auto")
-    ax.set_xticks(range(len(warps)))
-    ax.set_xticklabels([f"{w:.2f}x" for w in warps])
-    ax.set_yticks(range(len(jitters)))
-    ax.set_yticklabels([f"{j:.3f}" for j in jitters])
-    ax.set_xlabel("Temporal Speed Warp", fontweight="bold", color=CHARCOAL)
-    ax.set_ylabel("Landmark Jitter (sigma)", fontweight="bold", color=CHARCOAL)
-    ax.set_title("62-D sDTW Sign Spotter Accuracy (%) Across Warp & Jitter", fontweight="bold", color=FOREST)
-    for i in range(len(jitters)):
-        for j in range(len(warps)):
-            val = acc_grid[i, j]
-            ax.text(j, i, f"{val:.0f}%", ha="center", va="center", color="white" if val > 55 else CHARCOAL, fontweight="bold")
-    fig.colorbar(im, ax=ax, label="Accuracy (%)")
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "fig3_sign_sdtw_robustness.png")
-    plt.close(fig)
-    return {"warps": warps, "jitters": jitters, "acc_grid": acc_grid.tolist()}
-
-
 def run_sweep4_power_thermal() -> Dict[str, object]:
     gov = HeterogeneousPowerGovernor()
     profiles = list(ImpairmentProfile)
@@ -324,7 +244,6 @@ def run_sweep4_power_thermal() -> Dict[str, object]:
 def main() -> None:
     s1 = run_sweep1_corridor()
     s2 = run_sweep2_voi_pareto()
-    s3 = run_sweep3_sign_sdtw()
     s4 = run_sweep4_power_thermal()
 
     lines = [
@@ -343,12 +262,7 @@ def main() -> None:
         "",
         "- **Sweet Spot:** `min_repeat_interval_s = 3.0s–4.5s` preserves imminent-hazard recall while capping alert rate even at `10` concurrent tracks.",
         "",
-        "## 3. 62-D sDTW Sign Spotter Robustness",
-        "![Sign sDTW Robustness](figures/fig3_sign_sdtw_robustness.png)",
-        "",
-        "- **Operating Envelope:** Sakoe-Chiba banded sDTW handles moderate speed warps (`0.8x–1.25x`) and low landmark jitter (`<=0.02`); severe jitter (`0.035`) + extreme warp (`0.6x`/`1.5x`) marks the boundary where re-enrollment or smoothing is required.",
-        "",
-        "## 4. Heterogeneous Power & Thermal Governor Matrix",
+        "## 3. Heterogeneous Power & Thermal Governor Matrix",
         "![Power Thermal Matrix](figures/fig4_power_thermal_matrix.png)",
         "",
         "| Profile | Stationary (34°C) | Walking (34°C) | Fast Moving (34°C) | Walking Throttled (43°C) |",
@@ -360,7 +274,7 @@ def main() -> None:
         lines.append(f"| `{prof}` | {n_row[0]:.1f} mW | {n_row[1]:.1f} mW | {n_row[2]:.1f} mW | {t_row[1]:.1f} mW |")
 
     (ROOT / "docs" / "SENSITIVITY_AND_ABLATION_STUDY.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("Ablation sweep complete: 4 figures + docs/SENSITIVITY_AND_ABLATION_STUDY.md")
+    print("Ablation sweep complete: 3 figures + docs/SENSITIVITY_AND_ABLATION_STUDY.md")
 
 
 if __name__ == "__main__":

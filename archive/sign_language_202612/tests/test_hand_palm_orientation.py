@@ -5,7 +5,7 @@ to identical 56-D features; without one, the legacy geometric mirroring is uncha
 
 import unittest
 
-from ecp.sign import extract_canonical_56d
+from sign import extract_canonical_56d
 
 # Same synthetic right hand as tests/test_ecp_core.py (screen space, Y down), palm facing camera.
 RIGHT_PALM_IN = [

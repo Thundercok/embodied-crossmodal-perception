@@ -91,9 +91,9 @@ class TestBatteryThermal(unittest.TestCase):
 
     def test_thermal_severe_throttles_and_recovers_with_hysteresis(self) -> None:
         gov = SensorGovernor(hot_thermal_status=3, thermal_recover_status=1)
-        self.assertEqual(gov.step(0.0, P.DEAF, M.CONVERSING, thermal_status=3), ("tier2_sign_tracking_throttled", 5))
-        self.assertEqual(gov.step(1.0, P.DEAF, M.CONVERSING, thermal_status=2)[1], 5)
-        self.assertEqual(gov.step(2.0, P.DEAF, M.CONVERSING, thermal_status=1), ("tier2_sign_tracking", 20))
+        self.assertEqual(gov.step(0.0, P.BLIND, M.WALKING, thermal_status=3), ("tier2_navigation_throttled", 5))
+        self.assertEqual(gov.step(1.0, P.BLIND, M.WALKING, thermal_status=2)[1], 5)
+        self.assertEqual(gov.step(2.0, P.BLIND, M.WALKING, thermal_status=1), ("tier2_navigation", 15))
 
     def test_interactive_request_is_never_throttled(self) -> None:
         gov = SensorGovernor()

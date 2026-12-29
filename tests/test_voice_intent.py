@@ -44,15 +44,6 @@ CASES = {
         "Who is ahead?",
         "who's in front of me",
     ),
-    "sign_translate": (
-        "dịch ngôn ngữ ký hiệu",
-        "dịch thủ ngữ giúp tôi",
-        "ngôn ngữ kí hiệu",
-        "dich ngon ngu ky hieu",
-        "thu ngu",
-        "translate sign language",
-        "Sign language please",
-    ),
 }
 
 
@@ -67,7 +58,7 @@ class TestExactKeys(unittest.TestCase):
                 self.assertEqual(normalize_intent(variant), key, variant)
 
     def test_near_miss_keys_are_not_exact(self) -> None:
-        for s in ("readtext", "who_is_behind", "sign_translator", "describescene"):
+        for s in ("readtext", "who_is_behind", "sign_translate", "describescene"):
             self.assertIsNone(normalize_intent(s), s)
 
 
@@ -77,7 +68,8 @@ class TestEmptyAndUnknown(unittest.TestCase):
             self.assertIsNone(normalize_intent(s), repr(s))
 
     def test_unknown_utterances_are_none(self) -> None:
-        for s in ("dance", "turn up the volume", "xin chào", "hôm nay trời đẹp", "12345", "ready"):
+        for s in ("dance", "turn up the volume", "xin chào", "hôm nay trời đẹp", "12345", "ready",
+                  "dịch ngôn ngữ ký hiệu", "translate sign language"):
             self.assertIsNone(normalize_intent(s), s)
 
     def test_non_string_is_rejected(self) -> None:
@@ -121,8 +113,8 @@ class TestPhrases(unittest.TestCase):
         self.assertIsNone(normalize_intent("lại"))  # folds to "lai", not "la ai"
 
     def test_longest_phrase_wins(self) -> None:
-        # "sign language" (2 words) beats the bare "read"/"đọc" (1 word)
-        self.assertEqual(normalize_intent("đọc sign language"), "sign_translate")
+        # "who is ahead" (3 words) beats the bare "read" (1 word)
+        self.assertEqual(normalize_intent("read who is ahead"), "who_is_ahead")
         self.assertEqual(normalize_intent("read the sign"), "read_text")
 
     def test_tie_between_intents_is_none(self) -> None:

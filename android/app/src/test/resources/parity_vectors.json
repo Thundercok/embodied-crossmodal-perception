@@ -7,7 +7,6 @@
     ],
     "deaf": [
       "haptic_code",
-      "sign_avatar",
       "visual_caption"
     ],
     "mute": [
@@ -16,7 +15,6 @@
     ],
     "deaf_mute": [
       "haptic_code",
-      "sign_avatar",
       "visual_caption"
     ],
     "blind_mute": [

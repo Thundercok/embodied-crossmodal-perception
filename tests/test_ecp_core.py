@@ -15,22 +15,9 @@ from ecp.profiles import (
     PerceptionEvent,
     allowed_modalities,
 )
-from ecp.sign import extract_canonical_56d, is_hand_near_face
 from ecp.telemetry import PrivacySafeRingBuffer, PrivacyViolationError
 from ecp.vision import ObstacleTTCEstimator, check_camera_occlusion
 from server.app import SceneQueryRequest, build_vietnamese_system_prompt, validate_scene_request
-
-
-def _make_open_right_hand() -> list[tuple[float, float]]:
-    """Synthetic 21-joint MediaPipe right hand facing camera in screen space (Y down)."""
-    return [
-        (0.50, 0.70),  # 0: Wrist
-        (0.45, 0.66), (0.41, 0.61), (0.38, 0.56), (0.35, 0.52),  # 1-4: Thumb
-        (0.46, 0.55), (0.45, 0.48), (0.45, 0.43), (0.45, 0.38),  # 5-8: Index
-        (0.50, 0.54), (0.50, 0.46), (0.50, 0.40), (0.50, 0.35),  # 9-12: Middle
-        (0.54, 0.55), (0.55, 0.48), (0.55, 0.43), (0.55, 0.39),  # 13-16: Ring
-        (0.58, 0.58), (0.60, 0.52), (0.61, 0.47), (0.62, 0.43),  # 17-20: Pinky
-    ]
 
 
 class TestProfilesAndArbitration(unittest.TestCase):
@@ -113,10 +100,10 @@ class TestProfilesAndArbitration(unittest.TestCase):
         self.assertTrue(second.preempts_current)
         self.assertTrue(second.companion_haptic)
 
-    def test_bayesian_context_fusion_suppresses_walking_sign_misfires(self) -> None:
-        raw = {"obstacle": 0.45, "sign_language": 0.45, "idle": 0.10}
+    def test_bayesian_context_fusion_suppresses_walking_ocr_misfires(self) -> None:
+        raw = {"obstacle": 0.45, "ocr_text": 0.45, "idle": 0.10}
         fused = fuse_posteriors(raw, ImpairmentProfile.BLIND, MobilityState.WALKING)
-        self.assertGreater(fused["obstacle"], 5.0 * fused["sign_language"])
+        self.assertGreater(fused["obstacle"], 4.0 * fused["ocr_text"])
         self.assertAlmostEqual(sum(fused.values()), 1.0, places=6)
 
     def test_battery_sensor_schedule_shuts_off_camera_for_deaf_idle(self) -> None:
@@ -128,7 +115,7 @@ class TestProfilesAndArbitration(unittest.TestCase):
         self.assertGreater(nav_fps, 0)
 
 
-class TestVisionAndHandFeatures(unittest.TestCase):
+class TestVisionFeatures(unittest.TestCase):
     def test_one_euro_damps_jitter_and_tracks_step(self) -> None:
         adaptive = OneEuroFilter(min_cutoff=0.8, beta=0.2)
         static_lp = OneEuroFilter(min_cutoff=0.8, beta=0.0)
@@ -172,31 +159,6 @@ class TestVisionAndHandFeatures(unittest.TestCase):
     def test_camera_occlusion_detection(self) -> None:
         self.assertTrue(check_camera_occlusion(luma_mean=6.0, luma_std=2.1))
         self.assertFalse(check_camera_occlusion(luma_mean=118.0, luma_std=42.0))
-
-    def test_56d_hand_features_invariant_to_translation_scale_rotation_and_mirroring(self) -> None:
-        base = _make_open_right_hand()
-        f_base, _ = extract_canonical_56d(base)
-        self.assertEqual(len(f_base), 56)
-
-        # Translate + scale + rotate + mirror (left hand)
-        theta = 0.65
-        c, s = math.cos(theta), math.sin(theta)
-        transformed: list[tuple[float, float]] = []
-        for x, y in base:
-            mx = 1.0 - x  # Horizontal mirror (left hand)
-            rx = 1.7 * (mx * c - y * s) + 0.25
-            ry = 1.7 * (mx * s + y * c) - 0.15
-            transformed.append((rx, ry))
-
-        f_trans, meta = extract_canonical_56d(transformed)
-        self.assertEqual(meta["is_mirrored"], 1.0)
-        max_diff = max(abs(a - b) for a, b in zip(f_base, f_trans))
-        self.assertLess(max_diff, 1e-4)
-
-    def test_face_proximity_gate_catches_head_scratch(self) -> None:
-        hand = [(0.50, 0.18)] * 21  # Above top of face box (fy1=0.22)
-        face = (0.40, 0.22, 0.60, 0.46)
-        self.assertTrue(is_hand_near_face(hand, face))
 
 
 class TestPrivacyEvaluationAndServer(unittest.TestCase):

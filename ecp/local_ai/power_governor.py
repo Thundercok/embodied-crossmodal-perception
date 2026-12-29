@@ -66,11 +66,6 @@ class HeterogeneousPowerGovernor:
             ImpairmentProfile.BLIND_MUTE,
             ImpairmentProfile.BLIND_DEAF,
         )
-        uses_sign = profile in (
-            ImpairmentProfile.DEAF,
-            ImpairmentProfile.MUTE,
-            ImpairmentProfile.DEAF_MUTE,
-        )
         needs_audio = profile in (
             ImpairmentProfile.DEAF,
             ImpairmentProfile.DEAF_MUTE,
@@ -86,7 +81,7 @@ class HeterogeneousPowerGovernor:
             allocs.append(OperatorAllocation("YAMNet Acoustic", ComputeUnit.IDLE_GATED, 0.0, 0.0))
 
         # 2. Luma + Gait Gate on Kryo CPU
-        if has_vision_loss or (uses_sign and mobility == MobilityState.CONVERSING):
+        if has_vision_loss:
             luma_hz = (15.0 if mobility == MobilityState.WALKING else 6.0) * scale
             allocs.append(OperatorAllocation("Gait & Luma Gate", ComputeUnit.KRYO_CPU_SIMD, luma_hz, round(1.4 * luma_hz, 1)))
         else:
@@ -102,14 +97,7 @@ class HeterogeneousPowerGovernor:
             allocs.append(OperatorAllocation("YOLO11n INT8", ComputeUnit.IDLE_GATED, 0.0, 0.0))
             allocs.append(OperatorAllocation("Depth-V2-Small INT8", ComputeUnit.IDLE_GATED, 0.0, 0.0))
 
-        # 4. MediaPipe Sign / Face on Hexagon HTP
-        if uses_sign and mobility == MobilityState.CONVERSING:
-            sign_hz = 15.0 * scale
-            allocs.append(OperatorAllocation("MediaPipe Sign/Face", ComputeUnit.HEXAGON_HTP_INT8, sign_hz, round(9.0 * sign_hz, 1)))
-        else:
-            allocs.append(OperatorAllocation("MediaPipe Sign/Face", ComputeUnit.IDLE_GATED, 0.0, 0.0))
-
-        # 5. OCR Burst ONLY on gait apex
+        # 4. OCR Burst ONLY on gait apex
         if has_vision_loss and is_gait_apex:
             ocr_hz = 1.0 * scale
             allocs.append(OperatorAllocation("OCR Apex Burst", ComputeUnit.HEXAGON_HTP_INT8, ocr_hz, round(18.0 * ocr_hz, 1)))

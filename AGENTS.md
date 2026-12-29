@@ -2,7 +2,7 @@
 
 ## Scope & Ownership
 - **Domain:** Hands-free chest-mounted smartphone assistive perception and cross-modal communication in Vietnamese (`vi-VN`) across 6 sensory impairment profiles (`blind`, `deaf`, `mute`, `deaf_mute`, `blind_mute`, `blind_deaf`).
-- **Golden Parity Rule:** Mathematical primitives (1€ anti-shake filtering, monocular TTC optical divergence, 56-D canonical hand normalization, Bayesian context priors, and `AlertArbiter` preemption/cooldowns) live first as clean, zero-dependency Python reference implementations in `ecp/` with deterministic unit tests in `tests/`. Kotlin ports inside `android/` must preserve behavioral parity against `ecp/`.
+- **Golden Parity Rule:** Mathematical primitives (1€ anti-shake filtering, monocular TTC optical divergence, Bayesian context priors, and `AlertArbiter` preemption/cooldowns) live first as clean, zero-dependency Python reference implementations in `ecp/` with deterministic unit tests in `tests/`. Kotlin ports inside `android/` must preserve behavioral parity against `ecp/`.
 - **Historical Archive:** `archive/gestureflow_macos_202612/` contains the frozen macOS `GestureFlow` implementation (tagged `gestureflow-macos-final`). Keep it read-only as a reference; do not edit archived Swift files.
 
 ## Mandatory Verification Command

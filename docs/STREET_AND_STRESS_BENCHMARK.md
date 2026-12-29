@@ -29,8 +29,8 @@
 | Profile | Allowed Channels | Delivered | Forbidden Violations | Raw Media Leaks | AI Subsystem Power (mW) | Savings vs 30 FPS (2380 mW) |
 |:---|:---|---:|---:|---:|---:|---:|
 | `blind` | haptic_code, tts_audio | 21 | **0** | **0** | 343.5 | **85.6%** |
-| `deaf` | haptic_code, sign_avatar, visual_caption | 21 | **0** | **0** | 12.0 | **99.5%** |
+| `deaf` | haptic_code, visual_caption | 21 | **0** | **0** | 12.0 | **99.5%** |
 | `mute` | tts_audio, visual_caption | 21 | **0** | **0** | 12.0 | **99.5%** |
-| `deaf_mute` | haptic_code, sign_avatar, visual_caption | 21 | **0** | **0** | 12.0 | **99.5%** |
+| `deaf_mute` | haptic_code, visual_caption | 21 | **0** | **0** | 12.0 | **99.5%** |
 | `blind_mute` | haptic_code, tts_audio | 21 | **0** | **0** | 343.5 | **85.6%** |
 | `blind_deaf` | haptic_code | 21 | **0** | **0** | 343.5 | **85.6%** |

@@ -32,7 +32,6 @@ from ecp.haptics import encode_spatial_hazard_haptic
 from ecp.local_ai import HeterogeneousPowerGovernor, IntentType, LocalVietnameseIntentRouter
 from ecp.ocr import SelectiveVietnameseOCR
 from ecp.profiles import AlertPriority, DirectionZone, ImpairmentProfile, MobilityState, PerceptionEvent
-from ecp.sign import TemporalSignSpotter
 from ecp.vision import (
     CameraIntrinsics,
     GaitKeyframeSelector,
@@ -221,16 +220,6 @@ def run_benchmark_3_latencies() -> List[Tuple[str, str, str, float, float]]:
         ts.append((time.monotonic() - t0) * 1000.0)
     rows.append(("Kalman Belief + VoI + Tactile Codec", "Offline (CPU NumPy)", "0 MB", *_p50_p95(ts)))
 
-    # 4. 62-D Temporal Sign Spotter
-    spotter = TemporalSignSpotter()
-    hand = [(0.5, 0.65)] * 21
-    ts = []
-    for i in range(10):
-        t0 = time.monotonic()
-        spotter.push_landmarks(hand, i * 0.05)
-        ts.append((time.monotonic() - t0) * 1000.0)
-    rows.append(("62-D Temporal Sign Spotter (sDTW)", "Offline (CPU NumPy)", "0 MB", *_p50_p95(ts)))
-
     # 5. YAMNet LiteRT
     mic = LiveMicYAMNetRunner(WEIGHTS_DIR / "yamnet.tflite")
     wave = np.zeros(16000, dtype=np.float32)
@@ -343,7 +332,7 @@ def main() -> int:
         "| Tầng xử lý | Nhiệm vụ | Chế độ chạy | Lý do kỹ thuật |",
         "|:---|:---|:---|:---|",
         "| **Tầng An toàn & Điều hướng** | Che camera, vật cản/bậc thang 3D, còi xe/chuông (YAMNet), Kalman + VoI | **100% Offline** | Độ trễ thấp & ổn định, không phụ thuộc 4G trong hầm/thang máy |",
-        "| **Tầng Giao tiếp & Ký hiệu** | Đọc chữ nhanh (ML Kit / ANE `vi-VT`), ký hiệu tay 62-D, người quen | **100% Offline** | Bảo vệ dữ liệu sinh trắc học, không lộ ảnh khuôn mặt |",
+        "| **Tầng Giao tiếp** | Đọc chữ nhanh (ML Kit / ANE `vi-VT`), người quen | **100% Offline** | Bảo vệ dữ liệu sinh trắc học, không lộ ảnh khuôn mặt |",
         "| **Tầng Hiểu sâu Ngữ cảnh** | Hỏi đáp cảnh phức tạp qua FastAPI (`/api/ask`, VLM/LLM) | **Server / Cloud Opt-In** | Chỉ gửi khi người dùng chủ động hỏi & bật cờ đồng ý |",
         "",
         "## 2. Thực nghiệm Đối chứng 1 — Giảm Báo Rác & Bắt Bậc Thang 3D (180s đi bộ, 1.800 frame)",

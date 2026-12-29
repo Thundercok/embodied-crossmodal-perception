@@ -73,7 +73,7 @@ def evaluate_event_stream(
     grace_after_end_s: float = 0.35,
 ) -> EvaluationReport:
     """
-    Matches discrete predicted triggers against ground-truth hazard/sign/sound windows.
+    Matches discrete predicted triggers against ground-truth hazard/sound windows.
     - Triggers are matched to same-category windows by time `[start_s, end_s + grace_after_end_s]`
       as a maximum one-to-one matching (each trigger takes the unmatched window that closes
       first); a matched trigger is a True Positive with latency

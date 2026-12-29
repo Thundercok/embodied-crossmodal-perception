@@ -2,7 +2,7 @@
 
 ## 1. Cross-Developer Boundary Contracts
 
-To allow **Dev 1 (Camera, Vision, Sign & Obstacle Haptics)** and **Dev 2 (Audio, Compose Shell, Speech & Control)** to build in parallel without blocking each other, all cross-module communication passes through two immutable contracts mirrored from [`ecp/profiles.py`](../ecp/profiles.py):
+To allow **Dev 1 (Camera, Vision & Obstacle Haptics)** and **Dev 2 (Audio, Compose Shell, Speech & Control)** to build in parallel without blocking each other, all cross-module communication passes through two immutable contracts mirrored from [`ecp/profiles.py`](../ecp/profiles.py):
 
 ### Dev 1 → Dev 2: `PerceptionEvent`
 ```json
@@ -44,7 +44,6 @@ To allow **Dev 1 (Camera, Vision, Sign & Obstacle Haptics)** and **Dev 2 (Audio,
 | 6 Profiles & Modality Guards | `ecp/profiles.py` | `core.model.ImpairmentProfile` |
 | Torso-Sway Anti-Shake & Gait Gate | `ecp/kinematics/one_euro.py`, `ecp/vision/gait_keyframe.py` | `vision.kinematics.OneEuroFilter` |
 | 3D RANSAC Corridor & TTC | `ecp/vision/corridor3d.py`, `ecp/vision/ttc.py` | `vision.hazard.Corridor3dEstimator` |
-| 62-D MediaPipe Sign Spotter | `ecp/sign/hand_features.py`, `ecp/sign/temporal_spotter.py` | `vision.sign.TemporalSignSpotter` |
 | Kalman Belief & VoI Scheduler | `ecp/arbitration/kalman_belief.py`, `ecp/arbitration/voi_scheduler.py` | `arbitration.VoIChannelScheduler` |
 | Sensor Governor & Voice Intent | `ecp/arbitration/governor.py`, `ecp/arbitration/intent.py` | `arbitration.SensorGovernor` |
 | Preemptive Gate & Deferred Queue | `ecp/arbitration/arbiter.py` | `arbitration.AlertArbiter` |

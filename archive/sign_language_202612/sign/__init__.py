@@ -1,5 +1,5 @@
-from ecp.sign.hand_features import extract_canonical_56d, is_hand_near_face
-from ecp.sign.temporal_spotter import (
+from sign.hand_features import extract_canonical_56d, is_hand_near_face
+from sign.temporal_spotter import (
     SignPrototype,
     SignSpotResult,
     TemporalSignSpotter,

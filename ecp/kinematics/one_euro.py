@@ -3,7 +3,7 @@ Adaptive 1-Euro Filter for chest-mounted camera anti-shake stabilization.
 Reference: Casiez et al., CHI 2012 ("1€ Filter: A Simple Speed-based Low-pass Filter").
 
 Damps walking torso sway at low speeds while keeping near-zero phase lag when an
-obstacle rushes toward the user or hands execute fast sign transitions.
+obstacle rushes toward the user.
 """
 
 import math

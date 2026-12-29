@@ -1,4 +1,4 @@
-"""Deterministic unit tests for ECP v0.2 3D geometry, Kalman-VoI, Sign, Audio, Face, and Haptics."""
+"""Deterministic unit tests for ECP v0.2 3D geometry, Kalman-VoI, Audio, Face, and Haptics."""
 
 import math
 from typing import Tuple
@@ -10,7 +10,6 @@ from ecp.arbitration import MultiHazardBeliefTracker, VoIChannelScheduler
 from ecp.audio import SoundRadarEngine
 from ecp.haptics import encode_spatial_hazard_haptic, encode_speech_intent_haptic
 from ecp.profiles import AlertPriority, DirectionZone, ImpairmentProfile, MobilityState
-from ecp.sign import TemporalSignSpotter
 from ecp.telemetry import PrivacyViolationError
 from ecp.vision import (
     CameraIntrinsics,
@@ -30,19 +29,6 @@ def _synthetic_floor_depth(h: int = 96, w: int = 128, chest_h: float = 1.18, pit
     denom = np.maximum(0.08, y_norm * math.cos(theta) + math.sin(theta))
     z_floor = np.clip(chest_h / denom, 0.4, 12.0)
     return np.repeat(z_floor, w, axis=1).astype(np.float32), intr
-
-
-def _make_hand(cx: float = 0.5, cy: float = 0.65, open_palm: bool = True) -> list[tuple[float, float]]:
-    if open_palm:
-        return [
-            (cx, cy),
-            (cx - 0.05, cy - 0.04), (cx - 0.09, cy - 0.09), (cx - 0.12, cy - 0.14), (cx - 0.15, cy - 0.18),
-            (cx - 0.04, cy - 0.15), (cx - 0.05, cy - 0.22), (cx - 0.05, cy - 0.27), (cx - 0.05, cy - 0.32),
-            (cx, cy - 0.16), (cx, cy - 0.24), (cx, cy - 0.30), (cx, cy - 0.35),
-            (cx + 0.04, cy - 0.15), (cx + 0.05, cy - 0.22), (cx + 0.05, cy - 0.27), (cx + 0.05, cy - 0.31),
-            (cx + 0.08, cy - 0.12), (cx + 0.10, cy - 0.18), (cx + 0.11, cy - 0.23), (cx + 0.12, cy - 0.27),
-        ]
-    return [(cx, cy)] * 21
 
 
 class TestPillar1CorridorAndGait(unittest.TestCase):
@@ -145,21 +131,7 @@ class TestPillar2KalmanAndVoI(unittest.TestCase):
         self.assertEqual(fire_count, 1)
 
 
-class TestPillar3SignAudioFaceHaptics(unittest.TestCase):
-    def test_temporal_sign_spotter_rejects_near_face_and_enrolls_few_shot(self) -> None:
-        spotter = TemporalSignSpotter(hold_frames=2)
-        face = (0.40, 0.25, 0.60, 0.50)
-        # Hand near face must be suppressed
-        for i in range(8):
-            self.assertIsNone(spotter.push_landmarks(_make_hand(0.50, 0.35), timestamp=i * 0.05, face_bbox=face))
-
-        # Enroll custom 2-shot dynamic sign
-        clip_a = np.random.default_rng(1).normal(0.0, 0.02, size=(8, 62)).astype(np.float32)
-        clip_a[:, 56] = 1.2
-        clip_b = clip_a + 0.01
-        proto = spotter.enroll_few_shot("custom_wave", "Mở cửa giúp", [clip_a, clip_b])
-        self.assertEqual(proto.phrase_vi, "Mở cửa giúp")
-
+class TestPillar3AudioFaceHaptics(unittest.TestCase):
     def test_sound_radar_and_personal_enrollment(self) -> None:
         radar = SoundRadarEngine(hazard_threshold=0.20)
         alert = radar.evaluate_scores({"Vehicle horn, car horn, honking": 0.62, "Speech": 0.10})
@@ -238,13 +210,7 @@ class TestStudioScenarioAndRoutes(unittest.TestCase):
                     self.assertEqual(len(dets), 1)
 
             client = TestClient(create_studio_app(rt))
-            # Enroll sign requires >= 10 frames
-            self.assertEqual(client.post("/api/sign/enroll", json={"phrase_vi": "Mở cửa"}).status_code, 400)
-            for _ in range(12):
-                rt._recent_hand_62d.append(np.zeros(62, dtype=np.float32))
-            r_ok = client.post("/api/sign/enroll", json={"phrase_vi": "Mở cửa"})
-            self.assertEqual(r_ok.status_code, 200)
-            self.assertIn("Mở cửa", r_ok.json()["enrolled_signs"])
+            self.assertEqual(client.post("/api/sign/enroll", json={"phrase_vi": "Mở cửa"}).status_code, 404)
         finally:
             rt.close()
 

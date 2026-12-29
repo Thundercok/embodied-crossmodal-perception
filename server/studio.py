@@ -5,7 +5,7 @@ Runs live on Apple Silicon with:
 - CameraX-equivalent webcam capture + GaitKeyframeSelector
 - YOLO11n (80 classes) + Depth-Anything-V2-Small on MPS + 3D RANSAC Corridor
 - KalmanHazardTrack + VoIChannelScheduler + Target Visual Homing
-- MediaPipe 21-joint Hands (`TemporalSignSpotter`) + 478-pt Face (`FamiliarFaceRegistry`)
+- MediaPipe 478-pt Face (`FamiliarFaceRegistry`)
 - Live Microphone YAMNet (`LiveMicYAMNetRunner`) + 3s Personal Sound Enrollment
 - Apple Neural Engine `vi-VT` Vietnamese OCR (`SelectiveVietnameseOCR`)
 - Grounded Vietnamese Scene Q&A (`/api/ask`) + macOS `Linh` TTS
@@ -15,14 +15,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from collections import deque
 import json
 from pathlib import Path
 import subprocess
 import sys
 import threading
 import time
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import urllib.request
 
 import cv2
@@ -57,7 +56,6 @@ from ecp.profiles import (
     MobilityState,
     OutputModality,
 )
-from ecp.sign import TemporalSignSpotter, extract_kinematic_frame_62d
 from ecp.telemetry import PrivacySafeRingBuffer, PrivacyViolationError
 from ecp.vision import (
     CameraIntrinsics,
@@ -146,14 +144,12 @@ class StudioRuntime:
         self.gait = GaitKeyframeSelector()
         self.tracker = MultiHazardBeliefTracker()
         self.scheduler = VoIChannelScheduler()
-        self.sign_spotter = TemporalSignSpotter()
         self.face_registry = FamiliarFaceRegistry()
         self.ring_buffer = PrivacySafeRingBuffer(window_seconds=4.0, max_frames=240)
         self.intent_router = LocalVietnameseIntentRouter()
         self.world_memory = SpatialWorldMemory(memory_horizon_s=8.0)
         self.power_gov = HeterogeneousPowerGovernor()
 
-        self.hand_landmarker = None
         self.face_landmarker = None
         self._mp_image_cls = None
         self._mp_srgb = None
@@ -177,7 +173,6 @@ class StudioRuntime:
             "safest_clock_hour": 12,
             "tracks": [],
             "ocr": {"text_vi": "", "abstained": True, "reason_vi": "Chưa kích hoạt"},
-            "sign": None,
             "familiar_faces": [],
             "sound": {"alert": None, "top": [], "personal_enrolled": []},
             "gait": {"status": "ok", "sharpness": 0.0, "motion_px": 0.0, "is_apex": False},
@@ -186,13 +181,9 @@ class StudioRuntime:
         }
 
         self._latest_face_lms: Optional[List[Tuple[float, float, float]]] = None
-        self._latest_hand_pts: Optional[List[Tuple[float, float]]] = None
         self._latest_frame_bgr: Optional[np.ndarray] = None
         self._latest_depth_m: Optional[np.ndarray] = None
         self._prev_track_z: Dict[str, Tuple[float, float]] = {}
-        self._recent_hand_62d: Deque[np.ndarray] = deque(maxlen=32)
-        self._prev_hand_norm: Optional[List[Tuple[float, float]]] = None
-        self._prev_hand_t: Optional[float] = None
         self._depth_cache: Optional[Corridor3DResult] = None
         self.source_mode: str = "camera"
         self._scenario_step: int = 0
@@ -219,16 +210,7 @@ class StudioRuntime:
 
         self._mp_image_cls = mp.Image
         self._mp_srgb = mp.ImageFormat.SRGB
-        h_path = WEIGHTS_DIR / "hand_landmarker.task"
         f_path = WEIGHTS_DIR / "face_landmarker.task"
-        if h_path.is_file():
-            self.hand_landmarker = vision.HandLandmarker.create_from_options(
-                vision.HandLandmarkerOptions(
-                    base_options=BaseOptions(model_asset_path=str(h_path)),
-                    num_hands=1,
-                    min_hand_detection_confidence=0.45,
-                )
-            )
         if f_path.is_file():
             self.face_landmarker = vision.FaceLandmarker.create_from_options(
                 vision.FaceLandmarkerOptions(
@@ -397,10 +379,9 @@ class StudioRuntime:
 
         active_tracks = self.tracker.prune(now)
 
-        # 3. MediaPipe Hands + Face Registry
+        # 3. MediaPipe Face Registry
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         mp_img = self._mp_image_cls(image_format=self._mp_srgb, data=rgb)
-        face_bbox: Optional[Tuple[float, float, float, float]] = None
         familiar_names: List[str] = []
 
         if self.face_landmarker is not None:
@@ -408,30 +389,9 @@ class StudioRuntime:
             if f_res.face_landmarks:
                 flms = [(lm.x, lm.y, lm.z) for lm in f_res.face_landmarks[0]]
                 self._latest_face_lms = flms
-                xs = [p[0] for p in flms]
-                ys = [p[1] for p in flms]
-                face_bbox = (max(0.0, min(xs)), max(0.0, min(ys)), min(1.0, max(xs)), min(1.0, max(ys)))
                 match = self.face_registry.identify(flms)
                 if match is not None:
                     familiar_names.append(f"{match[0]} ({match[1]:.2f})")
-
-        sign_out = None
-        hand_pts_px: List[Tuple[int, int]] = []
-        if self.hand_landmarker is not None:
-            h_res = self.hand_landmarker.detect(mp_img)
-            if h_res.hand_landmarks:
-                pts_norm = [(lm.x, lm.y) for lm in h_res.hand_landmarks[0]]
-                self._latest_hand_pts = pts_norm
-                hand_pts_px = [(int(x * w), int(y * h)) for x, y in pts_norm]
-                dt_h = (now - self._prev_hand_t) if self._prev_hand_t is not None else 0.05
-                feat62 = extract_kinematic_frame_62d(pts_norm, self._prev_hand_norm, dt=dt_h, face_bbox=face_bbox)
-                self._prev_hand_norm = pts_norm
-                self._prev_hand_t = now
-                self._recent_hand_62d.append(feat62)
-                spot = self.sign_spotter.push_landmarks(pts_norm, now, face_bbox=face_bbox)
-                if spot is not None:
-                    sign_out = {"id": spot.sign_id, "phrase_vi": spot.phrase_vi, "conf": spot.confidence}
-                    self.latest_state["caption_vi"] = f"Ký hiệu: {spot.phrase_vi}"
 
         # 4. Auto OCR on gait apex if enabled
         if self.auto_ocr and gait_rep.is_gait_apex:
@@ -459,9 +419,6 @@ class StudioRuntime:
                 col,
                 2,
             )
-        if hand_pts_px:
-            for px, py in hand_pts_px:
-                cv2.circle(vis, (px, py), 4, (255, 220, 40), -1)
 
         ok_jpg, buf = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 75])
         with self._frame_lock:
@@ -526,8 +483,6 @@ class StudioRuntime:
                     }
                     for t in active_tracks[:6]
                 ],
-                "sign": sign_out,
-                "enrolled_signs": [p.phrase_vi for p in self.sign_spotter.prototypes.values()],
                 "source_mode": self.source_mode,
                 "familiar_faces": familiar_names,
                 "enrolled_faces": self.face_registry.list_names(),
@@ -717,8 +672,6 @@ class StudioRuntime:
         self.ocr.close()
         if self._cap is not None:
             self._cap.release()
-        if self.hand_landmarker is not None:
-            self.hand_landmarker.close()
         if self.face_landmarker is not None:
             self.face_landmarker.close()
 
@@ -740,10 +693,6 @@ class AskReq(BaseModel):
 class NameReq(BaseModel):
     name_vi: str = Field(..., min_length=1)
     has_consent: bool = False
-
-
-class SignEnrollReq(BaseModel):
-    phrase_vi: str = Field(..., min_length=1)
 
 
 class SourceReq(BaseModel):
@@ -878,22 +827,6 @@ def create_studio_app(runtime: Optional[StudioRuntime] = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Chưa có dữ liệu mic YAMNet.")
         rt.mic.radar.personal.enroll_sound(req.name_vi, [rt.mic.last_vector])
         return {"ok": True, "enrolled": rt.mic.radar.personal.list_names()}
-
-    @app.post("/api/sign/enroll")
-    def enroll_sign(req: SignEnrollReq) -> dict:
-        if len(rt._recent_hand_62d) < 10:
-            raise HTTPException(
-                status_code=400,
-                detail="Hãy thực hiện cử chỉ tay trước camera 1–2 giây rồi bấm Dạy ký hiệu.",
-            )
-        arr = np.stack(list(rt._recent_hand_62d), axis=0)
-        half_len = max(6, len(arr) // 2 + 2)
-        clips = [arr[:half_len], arr[-half_len:]]
-        sign_id = f"user_{len(rt.sign_spotter.prototypes) + 1}"
-        rt.sign_spotter.enroll_few_shot(sign_id, req.phrase_vi.strip(), clips, requires_motion=False)
-        phrases = [p.phrase_vi for p in rt.sign_spotter.prototypes.values()]
-        rt.latest_state["enrolled_signs"] = phrases
-        return {"ok": True, "enrolled_signs": phrases}
 
     @app.post("/api/source")
     def set_source(req: SourceReq) -> dict:

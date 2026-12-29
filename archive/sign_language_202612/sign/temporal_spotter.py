@@ -15,7 +15,7 @@ from typing import Deque, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ecp.sign.hand_features import BBox, Point2D, extract_canonical_56d, is_hand_near_face
+from sign.hand_features import BBox, Point2D, extract_canonical_56d, is_hand_near_face
 
 
 def extract_kinematic_frame_62d(

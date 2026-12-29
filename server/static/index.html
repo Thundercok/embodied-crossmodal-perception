@@ -107,10 +107,6 @@
         <input id="sound-name" type="text" placeholder="Tên âm thanh (vd: Chuông nhà)" style="flex:1;" />
         <button onclick="enrollSound()">Dạy âm thanh (mic)</button>
       </div>
-      <div class="row" style="margin-bottom:8px;">
-        <input id="sign-phrase" type="text" placeholder="Câu ký hiệu mới (vd: Mở cửa giúp)" style="flex:1;" />
-        <button onclick="enrollSign()">✋ Dạy ký hiệu tay</button>
-      </div>
       <div class="row" style="margin-bottom:6px;">
         <input id="face-name" type="text" placeholder="Tên người quen" style="flex:1;" />
         <button onclick="enrollFace()">Lưu mặt</button>
@@ -155,9 +151,8 @@
       </div>
 
       <div class="card">
-        <h2>Mic sống YAMNet, Ký hiệu 62-D &amp; Local AI</h2>
+        <h2>Mic sống YAMNet &amp; Local AI</h2>
         <div id="sound-info" style="font-size:13px;margin-bottom:6px;"></div>
-        <div id="sign-info" style="font-size:13px;color:var(--accent);margin-bottom:6px;"></div>
         <div id="power-info" style="font-size:12px;color:var(--ok);"></div>
       </div>
 
@@ -255,16 +250,6 @@ async function setSource(mode) {
   });
 }
 
-async function enrollSign() {
-  const phrase_vi = document.getElementById("sign-phrase").value.trim();
-  if (!phrase_vi) return;
-  const r = await fetch("/api/sign/enroll", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ phrase_vi })
-  });
-  if (!r.ok) { const e = await r.json(); alert(e.detail); }
-}
-
 async function enrollFace() {
   const name_vi = document.getElementById("face-name").value.trim();
   const has_consent = document.getElementById("face-consent").checked;
@@ -321,9 +306,6 @@ function connectWS() {
       (snd.alert ? `<b class="warn">🔊 ${snd.alert.label_vi} (${snd.alert.score})</b><br>` : "") +
       `Top Mic: ${(snd.top || []).map(x => `${x[0]} (${x[1]})`).join(", ") || (snd.mic_error || "đang nghe...")}`;
 
-    document.getElementById("sign-info").textContent = s.sign
-      ? `Ký hiệu 62-D: ${s.sign.phrase_vi} (${Math.round(s.sign.conf*100)}%)`
-      : `Ký hiệu 62-D: ${(s.enrolled_signs||[]).length} mẫu đã học`;
     const pw = s.power || {};
     const li = s.last_intent || {};
     document.getElementById("power-info").textContent =
