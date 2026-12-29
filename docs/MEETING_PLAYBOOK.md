@@ -38,5 +38,5 @@
 
 ## 4. Checklist Chốt Trước 23:59 Ngày 31/12/2026
 - [ ] Chốt phân công: Solo hay Dev 1 / Dev 2.
-- [ ] Dùng bản nháp [`docs/QVIC_2027_APPLICATION_DRAFT.md`](QVIC_2027_APPLICATION_DRAFT.md) + bảng số liệu [`docs/OFFLINE_VS_CLOUD_BENCHMARK.md`](OFFLINE_VS_CLOUD_BENCHMARK.md) để điền form QVIC 2027.
+- [ ] Dùng bản nháp hồ sơ (giữ riêng, không có trong repo) + bảng số liệu [`docs/OFFLINE_VS_CLOUD_BENCHMARK.md`](OFFLINE_VS_CLOUD_BENCHMARK.md) để điền form QVIC 2027.
 - [ ] Giữ các commit nâng cấp ở local (chưa push public) đến khi nộp xong đơn.
