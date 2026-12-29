@@ -33,6 +33,12 @@ class HazardBeliefState:
     is_3d_dropoff: bool = False
 
 
+def _require_finite(**values: float) -> None:
+    for name, value in values.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"Non-finite {name}: {value!r}")
+
+
 class KalmanHazardTrack:
     """2-state [Z, dZ/dt] Kalman filter for a single obstacle or 3D drop-off."""
 
@@ -46,6 +52,7 @@ class KalmanHazardTrack:
         timestamp: float,
         is_3d_dropoff: bool = False,
     ) -> None:
+        _require_finite(initial_z_m=initial_z_m, timestamp=timestamp)
         self.track_id = track_id
         self.category = category
         self.direction = direction
@@ -79,6 +86,14 @@ class KalmanHazardTrack:
         direction: Optional[DirectionZone] = None,
         clock_hour: Optional[int] = None,
     ) -> None:
+        """
+        A non-finite range, range rate or timestamp raises ValueError and leaves the
+        track untouched: one NaN depth reading would otherwise pin the range at the
+        0.15 m floor with a NaN velocity and report collision_prob 0.99 for good.
+        """
+        _require_finite(z_obs=z_obs, timestamp=timestamp)
+        if dz_obs is not None:
+            _require_finite(dz_obs=dz_obs)
         self.predict(timestamp)
         if direction is not None:
             self.direction = direction

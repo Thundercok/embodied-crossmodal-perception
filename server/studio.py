@@ -323,7 +323,8 @@ class StudioRuntime:
                     core = self._latest_depth_m[r0:r1, c0:c1]
                     if core.size > 0:
                         z_core = float(np.median(core))
-                        z_est = float(np.clip(0.70 * z_core + 0.30 * z_proxy, 0.30, 8.0))
+                        if np.isfinite(z_core):  # a NaN depth patch keeps the box-width estimate
+                            z_est = float(np.clip(0.70 * z_core + 0.30 * z_proxy, 0.30, 8.0))
 
                 track_key = f"{cat}:{zone.value}"
                 dz_obs: Optional[float] = None
