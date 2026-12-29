@@ -7,7 +7,7 @@ Modes:
   --full         Download (or reuse) 6 diverse 180s Vietnam POV walking clips into
                  `recordings/overnight_suite/`, run YOLO11n at 320/448/640 + Depth-Anything-V2-Small MPS
                  + 3D RANSAC + Gait-Gated ANE OCR + YAMNet LiteRT + 6-profile stress check,
-                 save incremental checkpoints after every clip, and run a 300-seed Monte Carlo study.
+                 save incremental checkpoints after every clip, and run a simulated 300-trial Monte Carlo check.
 """
 
 from __future__ import annotations
@@ -401,7 +401,7 @@ def run_monte_carlo_study() -> None:
     n_trials = 300
     recalls = []
     for _ in range(n_trials):
-        # 300-seed VoI scheduler jittered arrival test
+        # One simulated head-on approach (4.2 m -> 0.7 m at 0.9 m/s) with fresh range noise per trial
         tracker = MultiHazardBeliefTracker()
         sched = VoIChannelScheduler(min_repeat_interval_s=3.5)
         hit = False
@@ -414,10 +414,14 @@ def run_monte_carlo_study() -> None:
         recalls.append(1.0 if hit else 0.0)
     mean_r = float(np.mean(recalls)) * 100.0
     md = [
-        "# ECP v0.3 — 300-Seed Overnight Monte Carlo Report",
+        "# ECP v0.3 — Simulated Monte Carlo Check of the Alert Scheduler",
         "",
-        f"- **Trials:** {n_trials}",
-        f"- **VoI Approaching-Hazard Recall:** **{mean_r:.1f}%**",
+        "> **Simulated data, not field recall.** No camera, detector or depth model runs in this test.",
+        "",
+        f"- **Trials:** {n_trials} noisy repeats of one scenario (a motorcycle closing head-on from 4.2 m at 0.9 m/s, range noise 0.08 m, one fixed random seed)",
+        f"- **Trials with at least one alert at 2.4 m or closer:** {int(sum(recalls))}/{n_trials} ({mean_r:.1f}%)",
+        "- **What it shows:** in this scenario, once the obstacle is tracked, the Kalman + VoI scheduler does not suppress its alert.",
+        "- **What it does not show:** how often real obstacles are missed by the detector, or any other direction, speed or obstacle type.",
     ]
     (ROOT / "docs" / "OVERNIGHT_MONTE_CARLO_REPORT.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
