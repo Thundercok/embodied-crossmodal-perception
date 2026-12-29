@@ -56,19 +56,21 @@ def _p50_p95(vals: List[float]) -> Tuple[float, float]:
 
 
 def run_ablation_1_urban_walk() -> dict:
-    """180s synthetic walk (1,800 frames @ 10 Hz): 10 closing obstacles + 3 3D drop-offs + 20 stationary clutter."""
+    """
+    180s synthetic walk (1,800 steps @ 10 Hz): 10 closing obstacles + stationary clutter.
+
+    Stair drop-offs are deliberately left out: this loop has no depth map, so it could only
+    hand v0.2 the answer (`is_3d_dropoff=True`) and count the other versions as missing it.
+    """
     rng = np.random.default_rng(2026)
     dt = 0.10
     n_frames = 1800
 
-    # Schedule 10 closing obstacles and 3 downward stair drop-offs
+    # Schedule 10 closing obstacles
     closing_starts = [8.0, 22.0, 38.0, 54.0, 72.0, 90.0, 108.0, 126.0, 144.0, 162.0]
-    dropoff_starts = [30.0, 82.0, 136.0]
 
     gt_windows: List[GroundTruthWindow] = [
         GroundTruthWindow("obstacle", s, s + 2.0) for s in closing_starts
-    ] + [
-        GroundTruthWindow("dropoff", s, s + 2.0) for s in dropoff_starts
     ]
 
     preds_base_a: List[PredictedTrigger] = []
@@ -115,14 +117,6 @@ def run_ablation_1_urban_walk() -> dict:
             dec_stat = voi_v2.evaluate_hazard(b_stat, ImpairmentProfile.BLIND, MobilityState.WALKING, t)
             if dec_stat.should_fire:
                 preds_v2.append(PredictedTrigger("obstacle", t))
-
-        # Check active 3D drop-off (only v2 has 3D RANSAC floor-plane drop-off detection)
-        active_drop = [s for s in dropoff_starts if s <= t <= s + 2.0]
-        if active_drop:
-            b_drop = kalman_v2.update_detection("dropoff", DirectionZone.CENTER, 12, 1.5, t, is_3d_dropoff=True)
-            dec_drop = voi_v2.evaluate_hazard(b_drop, ImpairmentProfile.BLIND, MobilityState.WALKING, t)
-            if dec_drop.should_fire:
-                preds_v2.append(PredictedTrigger("dropoff", t))
 
     rep_a = evaluate_event_stream(gt_windows, preds_base_a, session_duration_s=180.0)
     rep_v1 = evaluate_event_stream(gt_windows, preds_v1, session_duration_s=180.0)
@@ -335,15 +329,16 @@ def main() -> int:
         "| **Tầng Giao tiếp** | Đọc chữ nhanh (ML Kit / ANE `vi-VT`), người quen | **100% Offline** | Bảo vệ dữ liệu sinh trắc học, không lộ ảnh khuôn mặt |",
         "| **Tầng Hiểu sâu Ngữ cảnh** | Hỏi đáp cảnh phức tạp qua FastAPI (`/api/ask`, VLM/LLM) | **Server / Cloud Opt-In** | Chỉ gửi khi người dùng chủ động hỏi & bật cờ đồng ý |",
         "",
-        "## 2. Thực nghiệm Đối chứng 1 — Giảm Báo Rác & Bắt Bậc Thang 3D (180s đi bộ, 1.800 frame)",
+        "## 2. Thực nghiệm Mô phỏng 1 — Giảm Báo Rác (180s giả lập, 1.800 bước)",
         "",
         "| Phiên bản | Recall (%) | 95% Wilson CI | Báo nhầm / phút | Tổng số lần kêu | Độ trễ p50 (ms) |",
         "|:---|---:|:---|---:|---:|---:|",
-        f"| **Baseline A** (2D Box Area, không TTC/3D) | {ra.recall*100:.1f}% | {ra.recall_wilson_95} | {ra.false_alarms_per_min:.2f} | {ab1['total_a']} | {ra.latency_p50_ms} |",
+        f"| **Baseline A** (2D Box Area, không TTC) | {ra.recall*100:.1f}% | {ra.recall_wilson_95} | {ra.false_alarms_per_min:.2f} | {ab1['total_a']} | {ra.latency_p50_ms} |",
         f"| **ECP v0.1** (2D TTC + Cooldown) | {r1.recall*100:.1f}% | {r1.recall_wilson_95} | {r1.false_alarms_per_min:.2f} | {ab1['total_v1']} | {r1.latency_p50_ms} |",
-        f"| **ECP v0.2** (3D RANSAC + Kalman + VoI) | **{r2.recall*100:.1f}%** | {r2.recall_wilson_95} | **{r2.false_alarms_per_min:.2f}** | **{ab1['total_v2']}** | **{r2.latency_p50_ms}** |",
+        f"| **ECP v0.2** (Kalman + VoI) | **{r2.recall*100:.1f}%** | {r2.recall_wilson_95} | **{r2.false_alarms_per_min:.2f}** | **{ab1['total_v2']}** | **{r2.latency_p50_ms}** |",
         "",
-        f"- **Giảm báo nhầm:** ECP v0.2 giảm **{spam_cut:.1f}%** tần suất báo nhầm/phút so với Baseline A, đồng thời bắt được **100% bậc thang 3D đi xuống** (Baseline A & v0.1 bỏ sót 3/3).",
+        f"- **Giảm báo nhầm:** ECP v0.2 giảm **{spam_cut:.1f}%** tần suất báo nhầm/phút so với Baseline A.",
+        "- **Giới hạn:** Quỹ đạo là dữ liệu giả lập, gồm 10 vật cản lao tới và vật đứng yên ven đường. Phần phát hiện bậc thang không được kiểm ở đây. ECP v0.2 được cấp sẵn vận tốc tiến gần, nên độ trễ của nó không so trực tiếp được với v0.1.",
         "",
         "## 3. Thực nghiệm Đối chứng 2 — Gait Blur Gate cho Đọc Chữ (20 ảnh biển hiệu: 10 nét + 10 rung nhòe)",
         "",

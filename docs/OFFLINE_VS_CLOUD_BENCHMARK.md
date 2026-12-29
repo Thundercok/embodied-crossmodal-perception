@@ -10,15 +10,16 @@
 | **Tầng Giao tiếp** | Đọc chữ nhanh (ML Kit / ANE `vi-VT`), người quen | **100% Offline** | Bảo vệ dữ liệu sinh trắc học, không lộ ảnh khuôn mặt |
 | **Tầng Hiểu sâu Ngữ cảnh** | Hỏi đáp cảnh phức tạp qua FastAPI (`/api/ask`, VLM/LLM) | **Server / Cloud Opt-In** | Chỉ gửi khi người dùng chủ động hỏi & bật cờ đồng ý |
 
-## 2. Thực nghiệm Đối chứng 1 — Giảm Báo Rác & Bắt Bậc Thang 3D (180s đi bộ, 1.800 frame)
+## 2. Thực nghiệm Mô phỏng 1 — Giảm Báo Rác (180s giả lập, 1.800 bước)
 
 | Phiên bản | Recall (%) | 95% Wilson CI | Báo nhầm / phút | Tổng số lần kêu | Độ trễ p50 (ms) |
 |:---|---:|:---|---:|---:|---:|
-| **Baseline A** (2D Box Area, không TTC/3D) | 76.9% | (0.4974, 0.9182) | 607.79 | 1800 | 0.0 |
-| **ECP v0.1** (2D TTC + Cooldown) | 76.9% | (0.4974, 0.9182) | 0.00 | 10 | 1600.0 |
-| **ECP v0.2** (3D RANSAC + Kalman + VoI) | **100.0%** | (0.7719, 1.0) | **0.00** | **23** | **0.0** |
+| **Baseline A** (2D Box Area, không TTC) | 100.0% | (0.7225, 1.0) | 585.00 | 1800 | 0.0 |
+| **ECP v0.1** (2D TTC + Cooldown) | 100.0% | (0.7225, 1.0) | 0.00 | 10 | 1600.0 |
+| **ECP v0.2** (Kalman + VoI) | **100.0%** | (0.7225, 1.0) | **0.00** | **20** | **0.0** |
 
-- **Giảm báo nhầm:** ECP v0.2 giảm **100.0%** tần suất báo nhầm/phút so với Baseline A, đồng thời bắt được **100% bậc thang 3D đi xuống** (Baseline A & v0.1 bỏ sót 3/3).
+- **Giảm báo nhầm:** ECP v0.2 giảm **100.0%** tần suất báo nhầm/phút so với Baseline A.
+- **Giới hạn:** Quỹ đạo là dữ liệu giả lập, gồm 10 vật cản lao tới và vật đứng yên ven đường. Phần phát hiện bậc thang không được kiểm ở đây. ECP v0.2 được cấp sẵn vận tốc tiến gần, nên độ trễ của nó không so trực tiếp được với v0.1.
 
 ## 3. Thực nghiệm Đối chứng 2 — Gait Blur Gate cho Đọc Chữ (20 ảnh biển hiệu: 10 nét + 10 rung nhòe)
 
