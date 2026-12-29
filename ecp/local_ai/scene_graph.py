@@ -27,6 +27,8 @@ class RememberedEntity:
     last_seen_t: float
     sigma_m: float
     is_dropoff: bool = False
+    # sigma when last seen; sigma_m grows from it linearly with the time unseen
+    seen_sigma_m: Optional[float] = None
 
 
 class SpatialWorldMemory:
@@ -72,6 +74,7 @@ class SpatialWorldMemory:
                 last_seen_t=now,
                 sigma_m=b.sigma_z,
                 is_dropoff=b.is_3d_dropoff,
+                seen_sigma_m=b.sigma_z,
             )
 
         # Prune expired entities & grow uncertainty for temporarily occluded entities
@@ -81,6 +84,7 @@ class SpatialWorldMemory:
             if age > self.memory_horizon_s:
                 expired.append(key)
             elif age > 0.25:
+                base = ent.seen_sigma_m if ent.seen_sigma_m is not None else ent.sigma_m
                 self._entities[key] = RememberedEntity(
                     key=ent.key,
                     category=ent.category,
@@ -88,8 +92,9 @@ class SpatialWorldMemory:
                     distance_m=ent.distance_m,
                     dz_mps=ent.dz_mps,
                     last_seen_t=ent.last_seen_t,
-                    sigma_m=round(ent.sigma_m + 0.22 * age, 3),
+                    sigma_m=round(base + 0.22 * age, 3),
                     is_dropoff=ent.is_dropoff,
+                    seen_sigma_m=base,
                 )
         for k in expired:
             del self._entities[k]
