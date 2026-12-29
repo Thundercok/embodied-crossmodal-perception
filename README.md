@@ -7,14 +7,16 @@
 <p align="center">
   <a href="https://github.com/Thundercok/embodied-crossmodal-perception/actions/workflows/ci.yml"><img src="https://github.com/Thundercok/embodied-crossmodal-perception/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg?style=flat-square" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/Target-Android%20%28Kotlin%20%2F%20Compose%20%2F%20LiteRT%29-3DDC84.svg?style=flat-square" alt="Android Target" />
+  <img src="https://img.shields.io/badge/Android%20client-planned%20(no%20code%20yet)-lightgrey.svg?style=flat-square" alt="Android client planned" />
   <img src="https://img.shields.io/badge/License-MIT-black.svg?style=flat-square" alt="MIT License" />
 </p>
 
 ---
 
-> **Development Status: Active — ECP v0.3 (3D Corridor, Kalman-VoI, Local AI Systems & Real-Sensor FastAPI Studio).**
-> The Python reference core (`ecp/`, including `SensorGovernor`, `normalize_intent`, deferred-queue eviction, and maximum-matching evaluation, covered by 175 unit tests—12 skipped when `httpx` is absent), reproducible benchmark suite (`scripts/run_benchmarks.py`), and live FastAPI Web Cockpit (`server/studio.py` with YOLO11n, Depth-Anything-V2-Small MPS, MediaPipe 21-joint Hands + 478-pt Face, live YAMNet mic, and Apple ANE `vi-VT` OCR) are implemented and verified. The native Android client (`android/`, Kotlin + Jetpack Compose + CameraX + LiteRT) is ready for Sprint 1 porting.
+> **Development Status: experimental desktop prototype, ECP v0.3.** What runs today:
+> - **Python reference core (`ecp/`):** arbitration, governors, intent keywords, TTC, sign features, privacy ring buffer, evaluation metrics. 178 unit tests on synthetic inputs, run in CI on Python 3.10-3.12 (13 skip when `fastapi`/`httpx` are absent). No field data and no phone measurements.
+> - **Desktop studio (`server/studio.py`) and benchmark scripts (`scripts/`):** run YOLO11n, Depth-Anything-V2-Small, MediaPipe Hands/Face, YAMNet and OCR on a laptop. They need the `studio` extra (below) plus model files under `weights/`, which are not in the repo; the OCR helper and MPS paths are macOS/Apple Silicon only. CI does not run them.
+> - **Android client: planned, not started.** `android/` holds a sprint-plan README only; there is no Kotlin code yet.
 >
 > *Lineage:* Evolved from our desktop hands-free intent inference work (`GestureFlow`), frozen at git tag `gestureflow-macos-final` and preserved under [`archive/gestureflow_macos_202612/`](archive/gestureflow_macos_202612/).
 
@@ -90,13 +92,16 @@ embodied-crossmodal-perception/
 │   ├── telemetry/ring_buffer.py # 0-pixel / 0-audio consent-enforcing 4s flight recorder
 │   └── eval/metrics.py          # Recall, miss rate, Wilson CI, idle FA/min & p50/p95 latency
 ├── server/
-│   └── app.py                   # FastAPI Vietnamese scene-description gateway (consent-gated)
+│   ├── app.py                   # FastAPI Vietnamese scene-description gateway (consent-gated stub)
+│   └── studio.py                # Desktop real-sensor studio (needs the `studio` extra + weights/)
+├── scripts/                     # run_benchmarks.py, render_street_demo.py (need the `studio` extra + weights/)
+├── demo/                        # live_demo.py
 ├── android/
 │   └── README.md                # Android sprint plan only (no Kotlin code yet)
 ├── docs/
 │   └── ARCHITECTURE.md          # Dev 1 <-> Dev 2 interface specification & sprint breakdown
 ├── tests/
-│   └── test_*.py                # 161 deterministic unit tests on synthetic inputs (no field data)
+│   └── test_*.py                # 178 deterministic unit tests on synthetic inputs (no field data)
 └── archive/
     └── gestureflow_macos_202612/# Frozen macOS Swift/CoreML GestureFlow milestone for reference
 ```
@@ -105,10 +110,17 @@ embodied-crossmodal-perception/
 
 ## 4. Quick Start & Verification
 
-Run the deterministic unit tests:
+Run the deterministic unit tests (core needs only numpy; `.[server]` plus `httpx` runs the endpoint tests too):
 
 ```bash
+pip install -e ".[server]" httpx
 .venv/bin/python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+The benchmark suite and the studio need the heavy model stack and local model files. Install the extra, then put `yolo11n.pt`, `yamnet.tflite`, `hand_landmarker.task`, `face_landmarker.task` and the macOS OCR helper `ane_ocr_helper` in `weights/` (git-ignored, not shipped):
+
+```bash
+pip install -e ".[studio]"
 ```
 
 Run the reproducible ablation & latency benchmark suite (generates [`docs/OFFLINE_VS_CLOUD_BENCHMARK.md`](docs/OFFLINE_VS_CLOUD_BENCHMARK.md)):
@@ -117,7 +129,7 @@ Run the reproducible ablation & latency benchmark suite (generates [`docs/OFFLIN
 .venv/bin/python scripts/run_benchmarks.py
 ```
 
-Launch the ECP v0.2 Real-Sensor FastAPI Studio (`http://127.0.0.1:8000`):
+Launch the ECP v0.3 Real-Sensor FastAPI Studio (`http://127.0.0.1:8000`):
 
 ```bash
 .venv/bin/python -m server.studio

@@ -14,6 +14,17 @@ dependencies = ["numpy>=1.26"]
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 server = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "pydantic>=2.6", "websockets>=12.0"]
+# Desktop studio (server/studio.py) and scripts/: model runtimes. Model files go in weights/ (not shipped).
+studio = [
+  "embodied-crossmodal-perception[server]",
+  "opencv-python",
+  "pillow",
+  "ultralytics",
+  "mediapipe",
+  "torch",
+  "transformers",
+  "sounddevice",
+]
 
 [tool.setuptools.packages.find]
 include = ["ecp*", "server*"]
