@@ -25,9 +25,18 @@ studio = [
   "transformers",
   "sounddevice",
 ]
+# Laptop spatial-hearing prototype (`python -m spatial_hearing`). Model files go in weights/.
+hearing = [
+  "embodied-crossmodal-perception[server]",
+  "opencv-python",
+  "pillow",
+  "mediapipe",
+  "sounddevice",
+  "faster-whisper",
+]
 
 [tool.setuptools.packages.find]
-include = ["ecp*", "server*"]
+include = ["ecp*", "server*", "spatial_hearing*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

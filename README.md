@@ -13,9 +13,10 @@
 
 ---
 
-> **Development Status: experimental desktop prototype, ECP v0.3.** What runs today:
-> - **Python reference core (`ecp/`):** arbitration, governors, intent keywords, TTC, privacy ring buffer, evaluation metrics. 183 unit tests on synthetic inputs, run in CI on Python 3.10-3.12 (13 skip when `fastapi`/`httpx` are absent). No field data and no phone measurements.
+> **Development Status: experimental desktop prototype, ECP v0.3, plus a separate spatial-hearing prototype.** What runs today:
+> - **Python reference core (`ecp/`):** arbitration, governors, intent keywords, TTC, privacy ring buffer, evaluation metrics. 208 unit tests on synthetic inputs, run in CI on Python 3.10-3.12 (13 skip when `fastapi`/`httpx` are absent). No field data and no phone measurements.
 > - **Desktop studio (`server/studio.py`) and benchmark scripts (`scripts/`):** run YOLO11n, Depth-Anything-V2-Small, MediaPipe Face, YAMNet and OCR on a laptop. They need the `studio` extra (below) plus model files under `weights/`, which are not in the repo; the OCR helper and MPS paths are macOS/Apple Silicon only. CI does not run them.
+> - **Spatial hearing prototype (`spatial_hearing/`):** laptop camera overlay for deaf and hard-of-hearing users. Replay mode runs without a webcam. Live mode needs a normal webcam and mic. YAMNet, face landmarks, and Vietnamese ASR need the `hearing` extra and local weights. Direction needs at least 3 mic channels; a laptop mic falls back to “no direction”. IMU, mmWave radar, the haptic wristband, and Snapdragon NPU deployment are stubbed or still ahead. See [`docs/SPATIAL_HEARING.md`](docs/SPATIAL_HEARING.md).
 > - **Android client: scaffold only.** `android/` holds a few Kotlin core classes and parity tests that have never been compiled; there is no app screen yet.
 >
 > *Lineage:* Evolved from our desktop hands-free intent inference work (`GestureFlow`), frozen at git tag `gestureflow-macos-final` and preserved under [`archive/gestureflow_macos_202612/`](archive/gestureflow_macos_202612/).
@@ -88,6 +89,7 @@ embodied-crossmodal-perception/
 │   ├── arbitration/             # Bayesian context fusion, 3-tier power schedule, voice-intent keywords & AlertArbiter
 │   ├── telemetry/ring_buffer.py # 0-pixel / 0-audio consent-enforcing 4s flight recorder
 │   └── eval/metrics.py          # Recall, miss rate, Wilson CI, idle FA/min & p50/p95 latency
+├── spatial_hearing/             # Laptop spatial-hearing prototype (replay + live overlay)
 ├── server/
 │   ├── app.py                   # FastAPI Vietnamese scene-description gateway (consent-gated stub)
 │   └── studio.py                # Desktop real-sensor studio (needs the `studio` extra + weights/)
@@ -134,6 +136,16 @@ Launch the ECP v0.3 Real-Sensor FastAPI Studio (`http://127.0.0.1:8000`):
 # Or run the Phase 1 Scene API stub + endpoint tests:
 # pip install -e ".[server,dev]" httpx && uvicorn server.app:create_fastapi_app --factory --reload --port 8000
 ```
+
+Spatial hearing prototype (replay demo, no camera required after the fixture is built):
+
+```bash
+pip install -e ".[hearing]"
+python scripts/download_spatial_hearing_weights.py
+python -m spatial_hearing --demo --ui browser
+```
+
+See [`docs/SPATIAL_HEARING.md`](docs/SPATIAL_HEARING.md) for live mode, what is stubbed, and the Snapdragon next steps.
 
 See [`docs/MEETING_PLAYBOOK.md`](docs/MEETING_PLAYBOOK.md) for the 3-minute meeting demo script.
 
